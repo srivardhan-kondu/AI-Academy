@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { BookingForm } from "@/components/booking-form";
-import { Fact } from "@/components/fact";
 import { SeatLayout } from "@/components/seat-layout";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getBooking } from "@/lib/bookings";
@@ -24,7 +23,7 @@ export default async function BookPage() {
       <div className="mt-4 space-y-2 text-[1.0625rem]">
         {!user && <p>You log in or create an account before you pay.</p>}
         <p>You pay on the secure page of Razorpay.</p>
-        <p>Refunds: <Fact value={batch.refundRule} placeholder="YOUR REFUND RULE" /></p>
+        <p>{batch.refundRule}</p>
       </div>
     </SeatLayout>
   );

@@ -20,7 +20,7 @@ export const batch = {
   /** 10-digit Indian WhatsApp number. */
   whatsapp: "6302771540",
   email: "contact@srivardhan.net",
-  refundRule: null as string | null,
+  refundRule: "No refunds.",
 };
 
 export const FEE = `₹${batch.feeRupees.toLocaleString("en-IN")}`;

@@ -145,7 +145,7 @@ export default function HomePage() {
             {QUESTIONS.map((item, i) => (
               <Question key={item.q} q={item.q} open={i === 0}>{item.a}</Question>
             ))}
-            <Question q="Can I get a refund?"><Fact value={batch.refundRule} placeholder="YOUR REFUND RULE" /></Question>
+            <Question q="Can I get a refund?">{batch.refundRule}</Question>
           </div>
         </section>
       </main>
