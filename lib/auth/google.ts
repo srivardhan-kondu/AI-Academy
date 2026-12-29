@@ -24,6 +24,9 @@ export function isGoogleEnabled() {
   return Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
 }
 
+/** In development the button always shows, so the page can be checked before the keys exist. */
+export const showGoogleButton = () => isGoogleEnabled() || process.env.NODE_ENV === "development";
+
 export const googleRedirectUri = () => `${siteUrl()}/auth/google/callback`;
 
 const b64url = (buf: Buffer) => buf.toString("base64url");

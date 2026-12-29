@@ -1,8 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // Cache Components is intentionally disabled: most pages depend on the
-  // learner's session and on CMS content that admins can change at any time.
+  // Cache Components is intentionally disabled: the header depends on who is logged in.
   serverExternalPackages: ["pg"],
   turbopack: {
     rules: {

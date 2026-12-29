@@ -1,112 +1,181 @@
 import Link from "next/link";
-import { Eye, Lightbulb, FlaskConical, Code2, PenLine, Rocket, ArrowRight } from "lucide-react";
-import { listPaths, listLabs, listSchools } from "@/lib/content/queries";
-import { PathCard } from "@/components/academy/cards";
-import { site } from "@/lib/site";
+import { ALGORITHMS, COMPANIES, INCLUDED, MONTHS, QUESTIONS, STEPS } from "@/content/programme";
+import { AlgorithmPicker } from "@/components/algorithm-picker";
+import { Dots, SeatDots } from "@/components/dots";
+import { Fact } from "@/components/fact";
+import { SiteHeader } from "@/components/site-header";
+import { WhatsAppLink } from "@/components/whatsapp-link";
+import { FEE, batch, site } from "@/lib/site";
 
-const LOOP = [
-  { icon: Lightbulb, title: "Understand", text: "Plain-English explanations and honest analogies, including where they break down." },
-  { icon: Eye, title: "Visualize", text: "Diagrams that show relationships and processes, not decoration." },
-  { icon: FlaskConical, title: "Experiment", text: "Interactive labs where you change the inputs and see what happens." },
-  { icon: Code2, title: "Implement", text: "Worked code examples with expected output and line-by-line reasoning." },
-  { icon: PenLine, title: "Practice", text: "Guided exercises with hints, and knowledge checks that test understanding." },
-  { icon: Rocket, title: "Apply", text: "Real-world use cases and projects you can put in a portfolio." },
+const NAV = [
+  { href: "/syllabus", label: "Syllabus" },
+  { href: "/#fee", label: "Fee" },
+  { href: "/#questions", label: "Questions" },
 ];
 
-export default async function Home() {
-  const paths = (await listPaths()).slice(0, 3);
-  const labs = (await listLabs()).slice(0, 6);
-  const schools = await listSchools();
+export default function HomePage() {
+  const details = [
+    { label: "Starts", value: batch.startDate, placeholder: "START DATE" },
+    { label: "Class time", value: batch.classTime, placeholder: "DAYS AND TIME" },
+    { label: "Where", value: batch.where, placeholder: "ONLINE OR ADDRESS" },
+  ];
   return (
     <>
-      <section className="relative overflow-hidden border-b border-slate-200 bg-gradient-to-b from-brand-50 to-white">
-        <div className="container-page grid gap-10 py-16 md:grid-cols-2 md:py-24">
-          <div>
-            <p className="eyebrow">Interactive AI education</p>
-            <h1 className="mt-3 text-4xl font-bold tracking-tight text-slate-900 sm:text-5xl">{site.tagline}</h1>
-            <p className="mt-4 text-xl text-slate-700">{site.promise}</p>
-            <p className="mt-4 max-w-xl text-slate-600">
-              From your first “what is AI?” to transformers, RAG and production deployment, taught with visual explanations, hands-on labs and practical projects. Beginner-friendly never means shallow.
-            </p>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <Link href="/get-started" className="btn-primary px-5 py-3 text-base">Find your learning path</Link>
-              <Link href="/academy" className="btn-secondary px-5 py-3 text-base">Explore the Academy</Link>
+      <div className="bg-orange">
+        <SiteHeader links={NAV} />
+        <section className="wrap pb-12 pt-5 md:pb-[4.5rem]">
+          <h1 className="display text-[clamp(4.5rem,11.05vw,8.84rem)]">{site.name}</h1>
+          <div className="mt-10 grid gap-x-14 gap-y-10 md:mt-8 lg:grid-cols-2">
+            <div className="lg:order-2 lg:pl-1">
+              <h2 className="h2 text-balance">{site.tagline}</h2>
+              <p className="mt-5 text-[1.25rem] font-medium">{site.description}</p>
+              <div className="mt-6 flex gap-3.5 max-sm:flex-col max-sm:items-start">
+                <Link href="/book" className="btn btn-dark">Book your seat</Link>
+                <Link href="/syllabus" className="btn btn-line">See the syllabus</Link>
+              </div>
+              <p className="mt-5 font-semibold">{FEE} for all 3 months. Only {batch.seats} students in the batch.</p>
             </div>
-            <p className="mt-4 text-sm text-slate-500">Foundational lessons are free: no card required.</p>
+            <div className="lg:order-1">
+              <Dots value="15" className="w-full" />
+              <p className="mt-4 text-[1.0625rem] font-semibold">That number is made of 1,500 dots. You noticed only the 15.</p>
+            </div>
           </div>
-          <div className="card self-center p-6">
-            <p className="text-sm font-semibold text-slate-700">Try it now: how does a model learn?</p>
-            <p className="mt-1 text-sm text-slate-600">Gradient descent is how most AI models improve. Adjust the learning rate and watch the ball roll downhill.</p>
-            <Link href="/labs/gradient-descent" className="mt-4 flex items-center justify-between rounded-xl bg-slate-900 p-4 text-white hover:bg-slate-800">
-              <span>
-                <span className="block text-xs text-brand-200">Interactive lab</span>
-                <span className="text-lg font-semibold">Gradient descent playground</span>
-              </span>
-              <ArrowRight aria-hidden className="h-5 w-5" />
-            </Link>
-            <dl className="mt-6 grid grid-cols-3 gap-3 text-center">
-              <div><dt className="text-xs text-slate-500">Schools</dt><dd className="text-2xl font-bold">{schools.length}</dd></div>
-              <div><dt className="text-xs text-slate-500">Paths</dt><dd className="text-2xl font-bold">{(await listPaths()).length}</dd></div>
-              <div><dt className="text-xs text-slate-500">Labs</dt><dd className="text-2xl font-bold">{(await listLabs()).length}</dd></div>
-            </dl>
+        </section>
+      </div>
+
+      <main id="main">
+        <section className="wrap pt-[4.75rem]">
+          <h2 className="h2">How you learn each algorithm</h2>
+          <ol className="mt-8 grid gap-x-12 gap-y-7 md:grid-cols-3">
+            {STEPS.map((s) => (
+              <li key={s.title} className="border-t-[3px] border-ink pt-5">
+                <h3 className="display text-[2.125rem]">{s.title}</h3>
+                <p className="mt-2">{s.text}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section className="wrap grid gap-x-12 gap-y-9 py-20 md:grid-cols-3">
+          <h2 className="h2">What you get in 3{"\u00a0"}months</h2>
+          <ul className="grid gap-x-12 gap-y-7 md:col-span-2 md:grid-flow-col md:grid-cols-2 md:grid-rows-3">
+            {INCLUDED.map((i) => (
+              <li key={i.title}>
+                <h3 className="text-[1.375rem] font-bold leading-[1.4]">{i.title}</h3>
+                <p className="mt-0.5">{i.text}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="bg-ink text-white">
+          <div className="wrap py-20">
+            <h2 className="h2">These are the 15</h2>
+            <p className="mb-9 mt-2 text-[1.25rem] font-medium">Pick one to see what it does and when you learn it.</p>
+            <AlgorithmPicker algorithms={ALGORITHMS} />
           </div>
-        </div>
-      </section>
+        </section>
 
-      <section className="container-page py-16" aria-labelledby="loop-h">
-        <h2 id="loop-h" className="text-center text-3xl font-bold text-slate-900">One learning loop, every lesson</h2>
-        <p className="mx-auto mt-3 max-w-2xl text-center text-slate-600">We optimise for whether you can explain a concept, use it correctly and apply it, not for how many lessons you click through.</p>
-        <ol className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {LOOP.map(({ icon: Icon, title, text }, i) => (
-            <li key={title} className="card p-5">
-              <span className="flex items-center gap-3">
-                <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand-600 text-white"><Icon aria-hidden className="h-5 w-5" /></span>
-                <span className="text-lg font-semibold">{i + 1}. {title}</span>
-              </span>
-              <p className="mt-3 text-sm text-slate-600">{text}</p>
-            </li>
-          ))}
-        </ol>
-      </section>
+        <section className="wrap py-20">
+          <h2 className="h2">What you can do after each month</h2>
+          <ul className="mt-9 grid gap-x-8 gap-y-11 md:grid-cols-3">
+            {MONTHS.map((m) => (
+              <li key={m.n}>
+                <div className="bg-orange p-6">
+                  <Dots value={`${m.n}`} className="max-md:h-40" />
+                </div>
+                <h3 className="display mt-6 text-[2rem]">{m.title}</h3>
+                <p className="mt-3"><strong>{m.by}</strong> {m.outcome}</p>
+              </li>
+            ))}
+          </ul>
+          <Link href="/syllabus" className="btn btn-line mt-10">See all 12 weeks</Link>
+        </section>
 
-      <section className="border-y border-slate-200 bg-white py-16" aria-labelledby="paths-h">
-        <div className="container-page">
-          <div className="flex flex-wrap items-end justify-between gap-4">
+        <section className="wrap pb-20">
+          <h2 className="h2">Companies you can prepare for</h2>
+          <div className="mt-8 grid gap-x-12 gap-y-12 md:grid-cols-2">
+            {COMPANIES.map((group) => (
+              <div key={group.title} className="border-t-[3px] border-ink pt-5">
+                <h3 className="text-[1.375rem] font-bold">{group.title}</h3>
+                <p className="mt-0.5">{group.text}</p>
+                <ul className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4">
+                  {group.names.map((name) => (
+                    <li key={name} className="display text-[1.75rem] md:text-[2.125rem]">{name}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+          <p className="mt-9 max-w-[43rem]">Hiring rounds change by company and year. We are not partnered with these companies, and no course can promise you a job.</p>
+        </section>
+
+        <section id="fee" className="bg-orange">
+          <div className="wrap grid gap-x-14 gap-y-12 py-[4.75rem] lg:grid-cols-2 lg:items-center">
             <div>
-              <p className="eyebrow">Learning paths</p>
-              <h2 id="paths-h" className="text-3xl font-bold text-slate-900">Start with a goal</h2>
+              <h2 className="text-[1.375rem] font-bold">One fee for everything</h2>
+              <p className="display mt-3 text-[clamp(7rem,17.2vw,13.75rem)] leading-[0.85]">{FEE}</p>
+              <p className="mt-5 text-[1.5rem] font-bold">for all 3 months</p>
+              <p className="mt-2">About ₹{Math.round(batch.feeRupees / 90)} a day</p>
+              <Link href="/book" className="btn btn-dark mt-7">Book your seat</Link>
             </div>
-            <Link href="/academy/paths" className="font-semibold text-brand-700">See all paths →</Link>
+            <div className="bg-white p-6 md:p-9 lg:-mt-10 lg:ml-1">
+              <div className="flex flex-wrap items-center gap-x-8 gap-y-5">
+                <p className="display text-[8.5rem] leading-[0.75] text-rust">{batch.seats}</p>
+                <div className="max-sm:w-full">
+                  <SeatDots count={batch.seats} perRow={10} className="gap-[3px] text-orange [&>span]:size-[17px]" />
+                  <p className="mt-2 text-[1.25rem] font-bold">students in the whole batch</p>
+                </div>
+              </div>
+              <dl className="mt-7 grid grid-cols-[auto_1fr] gap-x-6 gap-y-3 border-t-2 border-ink pt-5">
+                {details.map((d) => (
+                  <div key={d.label} className="contents">
+                    <dt className="font-bold">{d.label}</dt>
+                    <dd><Fact value={d.value} placeholder={d.placeholder} /></dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
           </div>
-          <div className="mt-8 grid gap-4 md:grid-cols-3">{paths.map((p) => <PathCard key={p.id} path={p} />)}</div>
-        </div>
-      </section>
+        </section>
 
-      <section className="container-page py-16" aria-labelledby="labs-h">
-        <div className="flex flex-wrap items-end justify-between gap-4">
+        <section id="questions" className="wrap grid gap-x-12 gap-y-8 py-20 lg:grid-cols-2">
+          <h2 className="h2">Questions students ask</h2>
+          <div className="border-b-2 border-ink">
+            {QUESTIONS.map((item, i) => (
+              <Question key={item.q} q={item.q} open={i === 0}>{item.a}</Question>
+            ))}
+            <Question q="Can I get a refund?"><Fact value={batch.refundRule} placeholder="YOUR REFUND RULE" /></Question>
+          </div>
+        </section>
+      </main>
+
+      <footer className="bg-ink text-white">
+        <div className="wrap grid gap-8 py-12 md:grid-cols-[1fr_1fr_auto] md:items-end">
           <div>
-            <p className="eyebrow">Interactive labs</p>
-            <h2 id="labs-h" className="text-3xl font-bold text-slate-900">Learn by changing things</h2>
+            <p className="display text-[2.5rem]">{site.name}</p>
+            <p className="mt-2 font-bold">{site.org}</p>
           </div>
-          <Link href="/labs" className="font-semibold text-brand-700">All labs →</Link>
+          <div>
+            <p className="font-bold">Talk to us before you book</p>
+            <p className="mt-1.5"><WhatsAppLink /></p>
+            <p className="mt-1.5"><a className="link" href={`mailto:${batch.email}`}>{batch.email}</a></p>
+          </div>
+          <Link href="/book" className="btn btn-orange justify-self-start">Book your seat</Link>
         </div>
-        <div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {labs.map((l) => (
-            <Link key={l.id} href={`/labs/${l.slug}`} className="card flex items-center gap-3 p-4 hover:border-brand-300">
-              <FlaskConical aria-hidden className="h-5 w-5 shrink-0 text-brand-600" />
-              <span><span className="block font-semibold">{l.title}</span><span className="text-sm text-slate-600">{l.concept}</span></span>
-            </Link>
-          ))}
-        </div>
-      </section>
-
-      <section className="container-page">
-        <div className="rounded-3xl bg-slate-900 px-6 py-12 text-center text-white sm:px-12">
-          <h2 className="text-3xl font-bold">Ready to understand AI properly?</h2>
-          <p className="mx-auto mt-3 max-w-xl text-slate-300">Create a free account to track progress, save bookmarks and pick up exactly where you left off.</p>
-          <Link href="/signup" className="btn mt-6 bg-white px-5 py-3 text-base text-slate-900 hover:bg-slate-100">Start learning free</Link>
-        </div>
-      </section>
+      </footer>
     </>
+  );
+}
+
+function Question({ q, open, children }: { q: string; open?: boolean; children: React.ReactNode }) {
+  return (
+    <details open={open} className="group border-t-2 border-ink">
+      <summary className="flex min-h-[3.75rem] cursor-pointer list-none items-center justify-between gap-4 py-2 text-[1.25rem] font-bold leading-[1.3] [&::-webkit-details-marker]:hidden">
+        {q}
+        <svg aria-hidden viewBox="0 0 16 16" className="size-4 shrink-0 stroke-current stroke-[2.5] group-open:rotate-45"><path d="M8 0v16M0 8h16" /></svg>
+      </summary>
+      <p className="pb-6">{children}</p>
+    </details>
   );
 }

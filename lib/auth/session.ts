@@ -73,12 +73,8 @@ export async function requireUser(next?: string): Promise<CurrentUser> {
   return user;
 }
 
-/** Editors and admins can manage content; only admins manage users. */
-export async function requireRole(roles: Role[]): Promise<CurrentUser> {
+export async function requireAdmin(): Promise<CurrentUser> {
   const user = await requireUser("/admin");
-  if (!roles.includes(user.role)) redirect("/dashboard?error=forbidden");
+  if (user.role !== "admin") redirect("/dashboard");
   return user;
 }
-
-export const requireEditor = () => requireRole(["editor", "admin"]);
-export const requireAdmin = () => requireRole(["admin"]);

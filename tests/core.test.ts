@@ -1,10 +1,11 @@
 /**
- * Core business-rule tests. Run with `npm test`.
+ * Booking, payment and login rules. Run with `npm test`. Razorpay is faked: no real calls.
  * Each run uses a throwaway Postgres schema in the Neon database (dropped afterwards),
  * so real data is never touched.
  */
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import path from "node:path";
 import fs from "node:fs";
 import { Client } from "pg";
@@ -24,19 +25,40 @@ async function adminSql(sqlText: string) {
 type Mods = {
   db: typeof import("../lib/db");
   schema: typeof import("../lib/db/schema");
-  blocks: typeof import("../lib/lesson/blocks");
-  queries: typeof import("../lib/content/queries");
-  grade: typeof import("../lib/assessment/grade");
-  progress: typeof import("../lib/progress");
-  perms: typeof import("../lib/permissions");
+  bookings: typeof import("../lib/bookings");
+  razorpay: typeof import("../lib/razorpay");
   orm: typeof import("drizzle-orm");
   google: typeof import("../lib/auth/google");
 };
 let m: Mods;
 
+/* A tiny in-memory Razorpay. */
+type Pay = import("../lib/razorpay").RazorpayPayment;
+const orders = new Map<string, { id: string; amount: number; currency: string; status: string }>();
+const payments = new Map<string, Pay>();
+let created = 0;
+globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+  const url = String(input);
+  assert.ok(url.startsWith("https://api.razorpay.com/v1/"), `unexpected request to ${url}`);
+  const [, kind, id, action] = new URL(url).pathname.split("/").slice(1);
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+  if (kind === "orders" && init?.method === "POST") {
+    const order = { id: `order_${++created}`, status: "created", ...JSON.parse(String(init.body)) };
+    orders.set(order.id, order);
+    return json(order);
+  }
+  if (kind === "orders" && action === "payments") return json({ items: [...payments.values()].filter((p) => p.order_id === id) });
+  const found = kind === "orders" ? orders.get(id) : payments.get(id);
+  if (!found) return json({ error: { description: "The id provided does not exist" } }, 400);
+  if (action === "capture") found.status = "captured";
+  return json(found);
+}) as typeof fetch;
+
 before(async () => {
-  // Apply the migration SQL inside the test schema. drizzle-kit qualifies foreign keys
-  // with "public", so rewrite them to point at the test schema instead.
+  process.env.RAZORPAY_KEY_ID = "rzp_test_x";
+  process.env.RAZORPAY_KEY_SECRET = "key-secret";
+  process.env.RAZORPAY_WEBHOOK_SECRET = "hook-secret";
+  // drizzle-kit qualifies foreign keys with "public": point them at the test schema instead.
   const dir = path.resolve("drizzle");
   const ddl = fs
     .readdirSync(dir)
@@ -50,19 +72,11 @@ before(async () => {
   m = {
     db: await import("../lib/db"),
     schema: await import("../lib/db/schema"),
-    blocks: await import("../lib/lesson/blocks"),
-    queries: await import("../lib/content/queries"),
-    grade: await import("../lib/assessment/grade"),
-    progress: await import("../lib/progress"),
-    perms: await import("../lib/permissions"),
+    bookings: await import("../lib/bookings"),
+    razorpay: await import("../lib/razorpay"),
     orm: await import("drizzle-orm"),
     google: await import("../lib/auth/google"),
   };
-  const { seed } = await import("../scripts/seed");
-  const log = console.log;
-  console.log = () => {};
-  await seed(m.db.db);
-  console.log = log;
 });
 
 after(async () => {
@@ -70,136 +84,148 @@ after(async () => {
   await adminSql(`DROP SCHEMA IF EXISTS ${TEST_SCHEMA} CASCADE`);
 });
 
-async function makeStudent() {
-  const id = crypto.randomUUID();
-  await m.db.db.insert(m.schema.users).values({ id, email: `${id}@test.local`, passwordHash: "x", role: "student" });
-  return { id, email: `${id}@test.local`, role: "student" as const, displayName: "Student" };
-}
+const details = { fullName: "Asha Rao", mobile: "9876543210", email: "asha@test.local", college: "MCC", yearOfStudy: "Final year" as const };
 
-const lessonBySlug = async (slug: string) => {
-  const data = await m.queries.getLesson({ slug });
-  assert.ok(data, `lesson ${slug} should be visible`);
-  return data.lesson;
-};
+async function makeStudents(n: number) {
+  const rows = Array.from({ length: n }, () => crypto.randomUUID()).map((id) => ({ id, email: `${id}@test.local`, passwordHash: "x" }));
+  await m.db.db.insert(m.schema.users).values(rows);
+  return rows.map((r) => r.id);
+}
+const reset = () => m.db.db.delete(m.schema.bookings);
+function pay(orderId: string, extra: Partial<Pay> = {}): Pay {
+  const p: Pay = { id: `pay_${crypto.randomUUID()}`, order_id: orderId, amount: 450000, currency: "INR", status: "captured", ...extra };
+  payments.set(p.id, p);
+  return p;
+}
 
 test("tests run in an isolated schema", async () => {
   const r = await m.db.db.execute(m.orm.sql`select current_schema() as s`);
   assert.equal(r.rows[0].s, TEST_SCHEMA);
 });
 
-test("block validation rejects unsafe or incomplete content", () => {
-  const { validateBlock } = m.blocks;
-  assert.equal(validateBlock("rich_text", { markdown: "Hello" }).ok, true);
-  assert.equal(validateBlock("not_a_block", {}).ok, false);
-  assert.equal(validateBlock("image", { src: "https://example.com/a.png", alt: "" }).ok, false, "alt text required");
-  assert.equal(validateBlock("resource", { kind: "reference", title: "x", url: "javascript:alert(1)" }).ok, false, "javascript: URLs rejected");
-  assert.equal(validateBlock("video", { title: "x", url: "https://evil.example.com/embed" }).ok, false, "only approved video hosts");
-  assert.equal(validateBlock("visualization", { component: "unknown_lab", objective: "o", instructions: "i", fallback: "f" }).ok, false);
-  assert.equal(validateBlock("visualization", { component: "kmeans", objective: "o", instructions: "i" }).ok, false, "fallback required");
+test("only same-site paths are allowed after login", async () => {
+  const { safeNext } = await import("../lib/utils");
+  assert.equal(safeNext("/book"), "/book");
+  for (const bad of ["//evil.com", "/\\evil.com", "https://evil.com", "/\t/evil.com", "", null, ["/a"]]) assert.equal(safeNext(bad), null);
 });
 
-test("quiz answer keys are never included in client quiz data", async () => {
-  const [quiz] = await m.db.db.select().from(m.schema.quizzes).limit(1);
-  const client = await m.queries.getQuizForClient(quiz.id);
-  assert.ok(client && client.questions.length > 0);
-  const json = JSON.stringify(client);
-  assert.ok(!json.includes("answerKey") && !json.includes("explanation"), "no answer keys or explanations before submission");
-});
-
-test("quizzes are graded on the server", async () => {
-  const [quiz] = await m.db.db.select().from(m.schema.quizzes).limit(1);
-  const qs = await m.db.db.select().from(m.schema.quizQuestions).where(m.orm.eq(m.schema.quizQuestions.quizId, quiz.id));
-  const right = Object.fromEntries(qs.map((q) => [q.id, q.answerKey]));
-  const wrong = Object.fromEntries(qs.map((q) => [q.id, [(q.answerKey[0] + 1) % q.optionsJson.length]]));
-  const pass = await m.grade.gradeQuiz(quiz.id, right);
-  const fail = await m.grade.gradeQuiz(quiz.id, wrong);
-  const empty = await m.grade.gradeQuiz(quiz.id, {});
-  assert.equal(pass?.passed, true);
-  assert.equal(pass?.percent, 100);
-  assert.equal(fail?.passed, false);
-  assert.equal(empty?.score, 0, "unanswered questions score zero");
-});
-
-test("only published, already-live lessons are publicly visible", async () => {
-  const { lessons } = m.schema;
-  const { eq } = m.orm;
-  const slug = "gradient-descent";
-  const lesson = await lessonBySlug(slug);
-
-  await m.db.db.update(lessons).set({ status: "draft" }).where(eq(lessons.id, lesson.id));
-  assert.equal(await m.queries.getLesson({ slug }), null, "drafts hidden");
-  assert.ok(await m.queries.getLesson({ slug }, { preview: true }), "staff preview sees drafts");
-
-  await m.db.db.update(lessons).set({ status: "published", publishedAt: new Date(Date.now() + 86_400_000) }).where(eq(lessons.id, lesson.id));
-  assert.equal(await m.queries.getLesson({ slug }), null, "scheduled lessons hidden until their time");
-  const results = await m.queries.searchContent("Gradient DESCENT");
-  assert.ok(!results.some((r) => r.kind === "Lesson" && r.href.endsWith(`/${slug}`)), "hidden from search too");
-
-  await m.db.db.update(lessons).set({ publishedAt: new Date(Date.now() - 1000) }).where(eq(lessons.id, lesson.id));
-  assert.ok(await m.queries.getLesson({ slug }));
-  assert.ok((await m.queries.searchContent("Gradient DESCENT")).some((r) => r.kind === "Lesson"), "search is case-insensitive");
-});
-
-test("lesson completion requires progress and a passed quiz", async () => {
-  const student = await makeStudent();
-  const lesson = await lessonBySlug("linear-regression");
-  const p = m.progress;
-
-  assert.equal((await p.completeLesson(student.id, lesson.id)).ok, false, "cannot complete without reading");
-  const blocks = await m.queries.loadBlocks(lesson.id);
-  await p.recordProgress(student.id, lesson.id, blocks.at(-1)!.id, 100);
-  assert.equal((await p.completeLesson(student.id, lesson.id)).ok, false, "cannot complete without passing quiz");
-
-  const [quizId] = await p.lessonQuizIds(lesson.id);
-  await m.db.db.insert(m.schema.quizAttempts).values({ userId: student.id, quizId, score: 3, totalPoints: 3, passed: true, answersJson: {} });
-  assert.equal((await p.completeLesson(student.id, lesson.id)).ok, true);
-  assert.equal((await p.getProgress(student.id, lesson.id))?.status, "completed");
-
-  // Progress never moves backwards.
-  await p.recordProgress(student.id, lesson.id, blocks[0].id, 5);
-  assert.equal((await p.getProgress(student.id, lesson.id))?.progressPercent, 100);
-
-  const earned = await m.db.db.select().from(m.schema.userAchievements).where(m.orm.eq(m.schema.userAchievements.userId, student.id));
-  assert.ok(earned.length >= 1, "achievement awarded");
-});
-
-test("one user's progress is isolated from another's", async () => {
-  const a = await makeStudent();
-  const b = await makeStudent();
-  const lesson = await lessonBySlug("decision-trees");
-  const block = (await m.queries.loadBlocks(lesson.id))[2];
-  await m.progress.recordProgress(a.id, lesson.id, block.id, 50);
-  assert.equal(await m.progress.getProgress(b.id, lesson.id), null);
-});
-
-test("premium entitlement comes only from active, unexpired subscriptions", async () => {
-  const s = await makeStudent();
-  assert.equal(await m.perms.hasPremium(s), false);
-  assert.equal(await m.perms.canAccess(s, "free"), true);
-  assert.equal(await m.perms.canAccess(s, "premium"), false);
-  assert.equal(await m.perms.canAccess(null, "premium"), false);
-
-  const now = Date.now();
-  await m.db.db.insert(m.schema.subscriptions).values({ userId: s.id, provider: "manual", status: "active", currentPeriodStart: new Date(now - 2e9), currentPeriodEnd: new Date(now - 1000) });
-  assert.equal(await m.perms.hasPremium(s), false, "expired subscription grants nothing");
-
-  await m.db.db.insert(m.schema.subscriptions).values({ userId: s.id, provider: "manual", status: "active", currentPeriodStart: new Date(now), currentPeriodEnd: new Date(now + 1e9) });
-  assert.equal(await m.perms.hasPremium(s), true);
-  assert.equal(await m.perms.hasPremium({ ...s, role: "editor" }), true, "staff can access premium for review");
-});
-
-test("seeded curriculum matches the launch scope", async () => {
-  assert.equal((await m.queries.listSchools()).length, 19);
-  assert.equal((await m.queries.listPaths()).length, 5);
-  assert.equal((await m.queries.listProjects()).length, 5);
-  assert.ok((await m.queries.listLabs()).length >= 10);
-  const lessons = await m.queries.listPublishedLessons();
-  assert.ok(lessons.length >= 10);
-  for (const l of lessons) {
-    const blocks = await m.queries.loadBlocks(l.id);
-    assert.ok(blocks.every((b) => !("invalid" in b)), `all blocks valid in ${l.slug}`);
-    assert.equal((await m.progress.lessonQuizIds(l.id)).length, 1, `${l.slug} has a knowledge check`);
+test("booking details are checked and mobile numbers normalised", () => {
+  const { bookingSchema } = m.bookings;
+  for (const mobile of ["9876543210", "+91 98765 43210", "919876543210", "09876543210"]) {
+    assert.equal(bookingSchema.parse({ ...details, mobile }).mobile, "9876543210");
   }
+  assert.equal(bookingSchema.parse({ ...details, mobile: "9198765432" }).mobile, "9198765432", "a number that starts with 91 is left alone");
+  assert.equal(bookingSchema.safeParse({ ...details, mobile: "12345" }).success, false);
+  assert.equal(bookingSchema.safeParse({ ...details, yearOfStudy: "x" }).success, false);
+});
+
+test("the batch never holds more than 30 seats, even when students book at once", async () => {
+  await reset();
+  const ids = await makeStudents(33);
+  const results = await Promise.all(ids.map((id) => m.bookings.holdSeat(id, details)));
+  assert.equal(results.filter(Boolean).length, 30);
+  const holder = results.find(Boolean)!;
+  assert.ok(await m.bookings.holdSeat(holder.userId!, details), "a student who holds a seat can retry");
+  // An unpaid hold that runs out frees the seat.
+  const late = ids[results.findIndex((r) => !r)];
+  await m.db.db.update(m.schema.bookings).set({ heldUntil: new Date(0) }).where(m.orm.eq(m.schema.bookings.id, holder.id));
+  assert.ok(await m.bookings.holdSeat(late, details));
+});
+
+test("a retry reuses the same order, so a student cannot pay twice", async () => {
+  await reset();
+  const [id] = await makeStudents(1);
+  const first = await m.bookings.ensureOrder((await m.bookings.holdSeat(id, details))!);
+  assert.equal(first.amount, 450000, "charged in paise");
+  const again = await m.bookings.ensureOrder((await m.bookings.holdSeat(id, details))!);
+  assert.equal(again.id, first.id);
+  // Two tabs at the same moment also end up with one order.
+  const [other] = await makeStudents(1);
+  const b = (await m.bookings.holdSeat(other, details))!;
+  const [x, y] = await Promise.all([m.bookings.ensureOrder(b), m.bookings.ensureOrder(b)]);
+  assert.equal(x.id, y.id);
+});
+
+test("only a captured payment for the right order and amount books the seat", async () => {
+  await reset();
+  const [id] = await makeStudents(1);
+  const order = await m.bookings.ensureOrder((await m.bookings.holdSeat(id, details))!);
+  const log = console.error;
+  console.error = () => {};
+  for (const bad of [{ status: "failed" as const }, { amount: 100 }, { currency: "USD" }, { order_id: "order_other" }, { amount: 100, status: "authorized" as const }]) {
+    const p = pay(order.id, bad);
+    assert.equal(await m.bookings.settlePayment(p.id), false, JSON.stringify(bad));
+    assert.equal(payments.get(p.id)?.status, bad.status ?? "captured", "a payment that does not match is never captured");
+    payments.delete(p.id);
+  }
+  console.error = log;
+  assert.equal((await m.bookings.getBooking(id))?.status, "created");
+
+  const p = pay(order.id, { status: "authorized" });
+  assert.equal(await m.bookings.settlePayment(p.id), true);
+  assert.equal(payments.get(p.id)?.status, "captured", "authorised payments are captured");
+  assert.equal(await m.bookings.settlePayment(p.id), true, "safe to repeat");
+  const booking = await m.bookings.getBooking(id);
+  assert.equal(booking?.status, "paid");
+  assert.equal(booking?.razorpayPaymentId, p.id);
+});
+
+test("a payment is found again after the browser closes early", async () => {
+  await reset();
+  const [id] = await makeStudents(1);
+  const order = await m.bookings.ensureOrder((await m.bookings.holdSeat(id, details))!);
+  assert.equal(await m.bookings.reconcile((await m.bookings.getBooking(id))!), false);
+  pay(order.id);
+  assert.equal(await m.bookings.reconcile((await m.bookings.getBooking(id))!), true);
+});
+
+test("a refund frees the seat, and a late webhook does not take it back", async () => {
+  await reset();
+  const [id] = await makeStudents(1);
+  const order = await m.bookings.ensureOrder((await m.bookings.holdSeat(id, details))!);
+  const p = pay(order.id);
+  await m.bookings.recordPayment(p);
+  await m.bookings.markRefunded(p.id);
+  const log = console.error;
+  console.error = () => {};
+  await m.bookings.recordPayment(p);
+  console.error = log;
+  assert.equal((await m.bookings.getBooking(id))?.status, "refunded");
+  const retry = await m.bookings.ensureOrder((await m.bookings.holdSeat(id, details))!);
+  assert.notEqual(retry.id, order.id, "booking again uses a new order");
+});
+
+test("webhooks need a valid signature", async () => {
+  await reset();
+  const { POST } = await import("../app/api/razorpay/webhook/route");
+  const [id] = await makeStudents(1);
+  const order = await m.bookings.ensureOrder((await m.bookings.holdSeat(id, details))!);
+  const body = JSON.stringify({ event: "payment.captured", payload: { payment: { entity: pay(order.id) } } });
+  const send = (signature: string) => POST(new Request("http://x", { method: "POST", body, headers: { "x-razorpay-signature": signature } }));
+  assert.equal((await send("0".repeat(64))).status, 400);
+  assert.equal((await send("")).status, 400);
+  assert.equal((await m.bookings.getBooking(id))?.status, "created");
+  assert.equal((await send(createHmac("sha256", "hook-secret").update(body).digest("hex"))).status, 200);
+  assert.equal((await m.bookings.getBooking(id))?.status, "paid");
+});
+
+test("checkout signatures are checked, and a missing secret never passes", () => {
+  const { validCheckoutSignature, validWebhookSignature } = m.razorpay;
+  const good = createHmac("sha256", "key-secret").update("order_1|pay_1").digest("hex");
+  assert.equal(validCheckoutSignature("order_1", "pay_1", good), true);
+  assert.equal(validCheckoutSignature("order_1", "pay_2", good), false);
+  delete process.env.RAZORPAY_WEBHOOK_SECRET;
+  assert.equal(validWebhookSignature("x", createHmac("sha256", "").update("x").digest("hex")), false);
+});
+
+test("deleting an account keeps the payment record", async () => {
+  await reset();
+  const [id] = await makeStudents(1);
+  await m.bookings.holdSeat(id, details);
+  await m.db.db.delete(m.schema.users).where(m.orm.eq(m.schema.users.id, id));
+  const rows = await m.db.db.select().from(m.schema.bookings);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].userId, null);
 });
 
 test("Google ID-token claims are validated", () => {

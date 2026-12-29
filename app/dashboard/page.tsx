@@ -1,108 +1,94 @@
-import Link from "next/link";
 import type { Metadata } from "next";
-import { ArrowRight } from "lucide-react";
+import Link from "next/link";
+import { signOut } from "@/app/actions/auth";
+import { Fact } from "@/components/fact";
+import { SiteHeader } from "@/components/site-header";
+import { WhatsAppLink } from "@/components/whatsapp-link";
 import { requireUser } from "@/lib/auth/session";
-import { hasPremium } from "@/lib/permissions";
-import { dashboardData } from "@/lib/progress";
-import { leavePath } from "@/app/actions/learning";
-import { ProgressBar, StatusBadge } from "@/components/ui/badges";
+import { getBooking, reconcile } from "@/lib/bookings";
+import { FEE, batch, site } from "@/lib/site";
 import { formatDate } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "Dashboard", robots: { index: false } };
+export const metadata: Metadata = { title: "My seat", robots: { index: false } };
 
-export default async function DashboardPage({ searchParams }: PageProps<"/dashboard">) {
+export default async function DashboardPage() {
   const user = await requireUser("/dashboard");
-  const data = await dashboardData(user.id);
-  const sp = await searchParams;
-  const premium = await hasPremium(user);
+  let booking = await getBooking(user.id);
+  if (booking?.status === "created" && booking.razorpayOrderId) {
+    // The browser may have closed before the payment was confirmed, so ask Razorpay.
+    const paid = await reconcile(booking).catch((e) => {
+      console.error("[booking]", e instanceof Error ? e.message : e);
+      return false;
+    });
+    if (paid) booking = await getBooking(user.id);
+  }
+  const paid = booking?.status === "paid" ? booking : null;
 
   return (
-    <div className="space-y-10">
-      {sp.error === "forbidden" && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">You don&apos;t have permission to view that page.</p>}
-
-      <div className="grid gap-4 md:grid-cols-3">
-        <div className="card p-5 md:col-span-2">
-          <h2 className="font-semibold text-slate-900">Continue learning</h2>
-          {data.continueLesson ? (
-            <Link href={`/academy/lessons/${data.continueLesson.lesson.slug}${data.continueLesson.progress.lastBlockId ? `#block-${data.continueLesson.progress.lastBlockId}` : ""}`} className="mt-3 flex items-center justify-between rounded-xl bg-brand-50 p-4 ring-1 ring-brand-200 hover:bg-brand-100">
-              <span>
-                <span className="block font-semibold text-slate-900">{data.continueLesson.lesson.title}</span>
-                <span className="text-sm text-slate-600">{data.continueLesson.progress.progressPercent}% read · last visited {formatDate(data.continueLesson.progress.updatedAt)}</span>
-              </span>
-              <ArrowRight aria-hidden className="h-5 w-5 text-brand-700" />
-            </Link>
-          ) : (
-            <p className="mt-2 text-sm text-slate-600">
-              Nothing in progress. <Link href="/get-started" className="font-semibold text-brand-700 underline">Find a path</Link> or <Link href="/academy" className="font-semibold text-brand-700 underline">browse the Academy</Link>.
+    <>
+      <SiteHeader links={[{ href: "/", label: "Home" }, { href: "/syllabus", label: "Syllabus" }]} />
+      <main id="main">
+        <section className="bg-orange">
+          <div className="wrap py-14">
+            <p className="text-[1.25rem] font-bold">{user.displayName}</p>
+            <h1 className="display mt-3 text-[4.25rem] md:text-[7rem]">{paid ? "Your seat is booked" : "No seat booked yet"}</h1>
+            <p className="mt-4 max-w-[43rem] text-[1.25rem] font-medium">
+              {paid
+                ? `You are one of the ${batch.seats} students in the ${site.name} batch.`
+                : booking?.status === "refunded"
+                  ? "Your payment was refunded, so your seat was released."
+                  : booking
+                    ? "We have your details, but no payment yet. If you have just paid, wait a minute and reload this page before you try again."
+                    : `${FEE} for all 3 months. Only ${batch.seats} students in the batch.`}
             </p>
-          )}
-        </div>
-        <div className="card grid grid-cols-2 gap-3 p-5">
-          <div><p className="text-xs text-slate-500">Lessons completed</p><p className="text-3xl font-bold">{data.completedCount}</p></div>
-          <div><p className="text-xs text-slate-500">Paths enrolled</p><p className="text-3xl font-bold">{data.enrollments.length}</p></div>
-          <div className="col-span-2"><p className="text-xs text-slate-500">Plan</p><p className="font-semibold">{premium ? "Premium" : "Free"}{!premium && <Link href="/pricing" className="ml-2 text-sm font-normal text-brand-700 underline">What&apos;s in Premium?</Link>}</p></div>
-        </div>
-      </div>
-
-      <section aria-labelledby="enrol-h">
-        <h2 id="enrol-h" className="text-xl font-bold">Your learning paths</h2>
-        {data.enrollments.length === 0 ? (
-          <p className="mt-2 text-sm text-slate-600">You haven&apos;t enrolled in a path yet. <Link href="/academy/paths" className="font-semibold text-brand-700 underline">Browse paths</Link>.</p>
-        ) : (
-          <div className="mt-4 grid gap-4 md:grid-cols-2">
-            {data.enrollments.map(({ path, enrollment, progress }) => (
-              <div key={path.id} className="card p-5">
-                <div className="flex items-start justify-between gap-2">
-                  <Link href={`/academy/paths/${path.slug}`} className="font-semibold text-slate-900 hover:text-brand-700">{path.title}</Link>
-                  <StatusBadge status={enrollment.status === "completed" ? "completed" : "in_progress"} />
-                </div>
-                <p className="mt-2 text-sm text-slate-600">{progress.completed} of {progress.total} lessons completed</p>
-                <div className="mt-2"><ProgressBar percent={progress.percent} label={`${path.title} progress`} /></div>
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-                  {progress.nextLesson ? (
-                    <Link href={`/academy/lessons/${progress.nextLesson.slug}`} className="btn-primary btn-sm">Next: {progress.nextLesson.title}</Link>
-                  ) : <span className="text-sm font-medium text-emerald-700">All available lessons complete 🎉</span>}
-                  <form action={leavePath}>
-                    <input type="hidden" name="pathId" value={path.id} />
-                    <button type="submit" className="btn-ghost btn-sm text-slate-500">Leave path</button>
-                  </form>
-                </div>
-              </div>
-            ))}
+            {!paid && <Link href="/book" className="btn btn-dark mt-7">{booking?.status === "created" ? "Finish booking" : "Book your seat"}</Link>}
           </div>
+        </section>
+        {paid && (
+          <section className="wrap grid gap-x-16 gap-y-12 pt-16 md:grid-cols-2">
+            <Facts
+              title="Your batch"
+              rows={[
+                ["Starts", <Fact key="s" value={batch.startDate} placeholder="START DATE" />],
+                ["Class time", <Fact key="c" value={batch.classTime} placeholder="DAYS AND TIME" />],
+                ["Where", <Fact key="w" value={batch.where} placeholder="ONLINE OR ADDRESS" />],
+                ["Talk to us", <WhatsAppLink key="p" />],
+              ]}
+            />
+            <Facts
+              title="Your payment"
+              rows={[
+                ["Paid", `₹${(paid.amountPaise / 100).toLocaleString("en-IN")}`],
+                ["Date", paid.paidAt ? formatDate(paid.paidAt) : ""],
+                ["Payment ID", paid.razorpayPaymentId],
+                ["Booked for", `${paid.fullName}, ${paid.college}`],
+              ]}
+            />
+          </section>
         )}
-      </section>
+        <div className="wrap flex flex-wrap gap-3.5 py-16">
+          <Link href="/syllabus" className="btn btn-line">See the syllabus</Link>
+          <Link href="/account" className="btn btn-line">Account</Link>
+          {user.role === "admin" && <Link href="/admin" className="btn btn-line">All bookings</Link>}
+          <form action={signOut}><button className="btn btn-line">Log out</button></form>
+        </div>
+      </main>
+    </>
+  );
+}
 
-      <div className="grid gap-6 md:grid-cols-2">
-        <section aria-labelledby="recent-h" className="card p-5">
-          <h2 id="recent-h" className="font-semibold">Recent lessons</h2>
-          {data.recent.length ? (
-            <ul className="mt-3 divide-y divide-slate-100">
-              {data.recent.slice(0, 8).map(({ lesson, progress }) => (
-                <li key={lesson.id} className="flex items-center justify-between gap-2 py-2 text-sm">
-                  <Link href={`/academy/lessons/${lesson.slug}`} className="truncate text-slate-800 hover:text-brand-700">{lesson.title}</Link>
-                  <StatusBadge status={progress.status} />
-                </li>
-              ))}
-            </ul>
-          ) : <p className="mt-2 text-sm text-slate-600">No lessons started yet.</p>}
-        </section>
-        <section aria-labelledby="quiz-h" className="card p-5">
-          <h2 id="quiz-h" className="font-semibold">Quiz history</h2>
-          {data.attempts.length ? (
-            <ul className="mt-3 divide-y divide-slate-100">
-              {data.attempts.map(({ attempt, quizTitle }) => (
-                <li key={attempt.id} className="flex items-center justify-between gap-2 py-2 text-sm">
-                  <span className="truncate">{quizTitle}</span>
-                  <span className={`shrink-0 font-mono ${attempt.passed ? "text-emerald-700" : "text-amber-700"}`}>
-                    {attempt.score}/{attempt.totalPoints} {attempt.passed ? "✓ passed" : "· retry"}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : <p className="mt-2 text-sm text-slate-600">No quiz attempts yet.</p>}
-        </section>
-      </div>
+function Facts({ title, rows }: { title: string; rows: [string, React.ReactNode][] }) {
+  return (
+    <div>
+      <h2 className="display text-[2.5rem]">{title}</h2>
+      <dl className="mt-5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-3 border-t-2 border-ink pt-5">
+        {rows.map(([label, value]) => (
+          <div key={label} className="contents">
+            <dt className="font-bold">{label}</dt>
+            <dd className="break-words">{value}</dd>
+          </div>
+        ))}
+      </dl>
     </div>
   );
 }

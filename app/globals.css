@@ -1,332 +1,107 @@
 @import "tailwindcss";
 
-/* ------------------------------------------------------------------ */
-/* Design tokens: warm editorial system                              */
-/* ------------------------------------------------------------------ */
 :root {
   color-scheme: light;
+}
 
-  --paper: #f4f3ee;
-  --surface: #fcfbf8;
-  --surface-2: #eeede4;
-  --ink: #1c241f;
-  --ink-2: #565e54;
-  --ink-3: #6b7268;
-  --line: #e2e0d7;
-  --brand: #16564b;
-  --brand-2: #1e8a77;
-  --brand-weak: #e4ede8;
-  --amber: #e0a009;
-  --amber-weak: #fbf0d4;
-  --amber-ink: #8a6200;
-  --good: #1e7a5b;
-  --good-weak: #e0efe7;
-  --bad: #b23a2e;
-  --bad-weak: #f6e4e0;
-
-  /* Nested-diagram ring steps, outer → inner */
-  --ring-1: #16564b;
-  --ring-2: #1e8a77;
-  --ring-3: #3aa48f;
-  --ring-4: #e0a009;
+@theme {
+  --color-orange: #ff5a35;
+  --color-ink: #1c0c07;
+  --color-ink-2: #3a1f16;
+  --color-rust: #c83211;
+  --color-blush: #ffe1d8;
 }
 
 @theme inline {
-  --font-sans: var(--font-hanken), ui-sans-serif, system-ui, sans-serif;
-  --font-serif: var(--font-newsreader), ui-serif, Georgia, serif;
-  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
-
-  --color-paper: var(--paper);
-  --color-surface: var(--surface);
-  --color-surface-2: var(--surface-2);
-  --color-ink: var(--ink);
-  --color-ink-2: var(--ink-2);
-  --color-ink-3: var(--ink-3);
-  --color-line: var(--line);
-  --color-brand: var(--brand);
-  --color-brand-2: var(--brand-2);
-  --color-brand-weak: var(--brand-weak);
-  --color-amber: var(--amber);
-  --color-amber-weak: var(--amber-weak);
-  --color-amber-ink: var(--amber-ink);
-  --color-good: var(--good);
-  --color-good-weak: var(--good-weak);
-  --color-bad: var(--bad);
-  --color-bad-weak: var(--bad-weak);
-  --color-muted: var(--ink-2);
+  --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
 }
 
-/*
- * Palette remaps: existing utility classes across the app (slate, emerald,
- * rose…) resolve to the design system, so every page shares one look.
- */
-@theme {
-  --color-white: #fcfbf8;
-
-  --color-brand-50: #e4ede8;
-  --color-brand-100: #d4e5dd;
-  --color-brand-200: #b7d3c7;
-  --color-brand-300: #8dbbaa;
-  --color-brand-400: #3aa48f;
-  --color-brand-500: #1e8a77;
-  --color-brand-600: #16564b;
-  --color-brand-700: #124a40;
-  --color-brand-800: #0f3d35;
-  --color-brand-900: #0b2e28;
-
-  --color-slate-50: #f6f5f0;
-  --color-slate-100: #eeede4;
-  --color-slate-200: #e2e0d7;
-  --color-slate-300: #d2d0c5;
-  --color-slate-400: #9ea397;
-  --color-slate-500: #6b7268;
-  --color-slate-600: #565e54;
-  --color-slate-700: #434b42;
-  --color-slate-800: #2d352f;
-  --color-slate-900: #1c241f;
-  --color-slate-950: #121814;
-  --color-zinc-100: #eeede4;
-  --color-zinc-200: #e2e0d7;
-  --color-zinc-600: #565e54;
-
-  --color-emerald-50: #e0efe7;
-  --color-emerald-100: #cfe6da;
-  --color-emerald-200: #b3d7c4;
-  --color-emerald-300: #8cc3a7;
-  --color-emerald-400: #4fa07c;
-  --color-emerald-500: #2b8a65;
-  --color-emerald-600: #1e7a5b;
-  --color-emerald-700: #1a6a4f;
-  --color-emerald-800: #155741;
-  --color-emerald-900: #104432;
-
-  --color-rose-50: #f6e4e0;
-  --color-rose-200: #ebc5bd;
-  --color-rose-400: #cf7a6e;
-  --color-rose-500: #c0574a;
-  --color-rose-700: #b23a2e;
-  --color-rose-800: #8f2e25;
-  --color-red-50: #f6e4e0;
-  --color-red-300: #e2a89f;
-  --color-red-600: #b23a2e;
-  --color-red-700: #962f25;
-  --color-red-800: #7c271f;
-  --color-red-900: #63201a;
-
-  --color-amber-50: #fbf0d4;
-  --color-amber-100: #f8e6b8;
-  --color-amber-200: #f0d58c;
-  --color-amber-400: #e9b43b;
-  --color-amber-500: #e0a009;
-  --color-amber-600: #b98306;
-  --color-amber-700: #8a6200;
-  --color-amber-800: #6f4f00;
-  --color-amber-900: #573e00;
-
-  /* Secondary hues collapse into the spruce family. */
-  --color-sky-50: #e4ede8;
-  --color-sky-200: #b7d3c7;
-  --color-sky-800: #124a40;
-  --color-violet-50: #e4ede8;
-  --color-violet-200: #b7d3c7;
-  --color-violet-700: #16564b;
-  --color-violet-800: #124a40;
-  --color-violet-900: #0f3d35;
-  --color-indigo-50: #e4ede8;
-  --color-indigo-600: #16564b;
-
-  /* Flat editorial depth: borders + surface steps, not shadows. */
-  --shadow-xs: none;
-  --shadow-sm: none;
-  --shadow: none;
-  --shadow-md: none;
-
-  --radius-lg: 9px;
-
-  /* Larger default type scale (affects pages using text-sm / text-base…). */
-  --text-xs: 0.8125rem;
-  --text-sm: 0.9375rem;
-  --text-base: 1.0625rem;
-  --text-lg: 1.1875rem;
-  --text-xl: 1.375rem;
-  --text-2xl: 1.625rem;
-  --text-3xl: 2rem;
-  --text-4xl: 2.5rem;
-}
-
-html {
-  background: var(--paper);
-  /* Everything is sized in rem, so the whole UI scales up on larger screens. */
-  font-size: 100%;
-}
-@media (min-width: 768px) {
-  html { font-size: 106.25%; } /* 17px */
-}
-@media (min-width: 1280px) {
-  html { font-size: 112.5%; } /* 18px */
-}
-@media (min-width: 1600px) {
-  html { font-size: 118.75%; } /* 19px */
-}
-@media (min-width: 1850px) {
-  html { font-size: 125%; } /* 20px */
-}
-
-body {
-  background: var(--paper);
-  color: var(--ink);
-  font-family: var(--font-hanken), ui-sans-serif, system-ui, sans-serif;
-  font-feature-settings: "ss01", "cv11";
-  -webkit-font-smoothing: antialiased;
-}
-
-::selection {
-  background: var(--brand-weak);
-  color: var(--ink);
-}
-
-/* Visible focus for keyboard users everywhere. */
-:focus-visible {
-  outline: 2px solid var(--brand-2);
-  outline-offset: 2px;
-  border-radius: 6px;
-}
-
-html {
-  scroll-behavior: smooth;
-}
-
-@media (prefers-reduced-motion: reduce) {
+@layer base {
   html {
-    scroll-behavior: auto;
+    scroll-behavior: smooth;
   }
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+  body {
+    @apply bg-white text-[1.125rem] leading-[1.5] text-ink;
   }
-}
-
-@utility btn {
-  @apply inline-flex items-center justify-center gap-2 rounded-[9px] px-4 py-2 text-[1rem] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+  :focus-visible {
+    outline: 3px solid currentColor;
+    outline-offset: 3px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
 }
 
 @layer components {
-  .container-page {
-    @apply mx-auto w-full max-w-[71.875rem] px-5 sm:px-6 lg:px-[25px];
+  .wrap {
+    @apply mx-auto w-full max-w-[80rem] px-5 md:px-12;
   }
-  .btn-primary {
-    @apply btn bg-brand text-surface hover:bg-brand-700;
+
+  /* Headings: Archivo at its narrowest width and heaviest weight. */
+  .display,
+  .h2 {
+    font-weight: 900;
+    font-stretch: 62%;
+    line-height: 1;
+    letter-spacing: -0.01em;
+    word-spacing: 0.07em;
   }
-  .btn-secondary {
-    @apply btn border border-line bg-surface text-ink hover:bg-surface-2;
+  .h2 {
+    @apply text-[2.5rem] md:text-[3.5rem];
   }
-  .btn-ghost {
-    @apply btn font-medium text-ink-2 hover:bg-surface-2 hover:text-ink;
+
+  .btn {
+    @apply inline-flex min-h-[3.875rem] cursor-pointer items-center justify-center gap-3 border-2 border-ink px-[1.625rem] text-[1.1875rem] font-bold;
   }
-  .btn-danger {
-    @apply btn bg-bad text-surface hover:bg-red-700;
+  .btn:disabled {
+    @apply cursor-default opacity-60;
+  }
+  .btn-dark {
+    @apply bg-ink text-white hover:bg-ink-2;
+  }
+  .btn-line {
+    @apply hover:bg-ink hover:text-white;
+  }
+  .btn-orange {
+    @apply border-orange bg-orange text-ink hover:border-white hover:bg-white;
   }
   .btn-sm {
-    @apply px-2.5 py-1 text-[0.9062rem];
+    @apply min-h-[3.125rem] px-3.5 sm:px-5 text-[1.125rem];
   }
-  .card {
-    @apply rounded-[14px] border border-line bg-surface;
+
+  .link {
+    @apply font-semibold underline decoration-2 underline-offset-4 hover:no-underline;
+  }
+  .navlink {
+    @apply py-2 text-[1.125rem] font-semibold decoration-2 underline-offset-4 hover:underline;
+  }
+
+  .label {
+    @apply mb-2 block font-bold;
   }
   .input {
-    @apply block w-full rounded-[9px] border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-3 focus:border-brand-2 focus:outline-none focus:ring-2 focus:ring-brand-weak;
+    @apply block h-14 w-full rounded-none border-2 border-ink bg-white px-4 text-[1.125rem] text-ink;
   }
-  .label {
-    @apply mb-1 block text-sm font-medium text-ink-2;
+  .input:focus-visible {
+    outline: 3px solid var(--color-orange);
+    outline-offset: 0;
   }
-  .badge {
-    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[0.875rem] font-medium;
+  .input[aria-invalid="true"] {
+    @apply border-rust;
   }
-  .chip {
-    @apply inline-flex items-center gap-1.5 rounded-[8px] border border-line bg-surface px-2.5 py-1 text-[0.9062rem] font-medium text-ink-2;
+  .field-error {
+    @apply mt-2 text-base font-semibold text-rust;
   }
-  .eyebrow {
-    @apply text-[0.9062rem] font-semibold text-brand-2;
+  .notice {
+    @apply border-l-4 border-orange bg-blush px-4 py-3 font-semibold;
   }
-  .section-no {
-    @apply font-mono text-[0.9062rem] font-medium text-brand-2;
-  }
-  .table {
-    @apply w-full text-left text-sm;
-  }
-  .table th {
-    @apply border-b border-line px-3 py-2 font-semibold text-ink-2;
-  }
-  .table td {
-    @apply border-b border-line px-3 py-2 align-top;
-  }
-}
 
-/* ------------------------------------------------------------------ */
-/* Long-form lesson typography (serif reading body)                   */
-/* ------------------------------------------------------------------ */
-.prose-lesson {
-  font-family: var(--font-newsreader), ui-serif, Georgia, serif;
-  font-size: 1.25rem;
-  line-height: 1.68;
-  color: var(--ink);
-  max-width: 62ch;
-}
-.prose-lesson > * + * {
-  margin-top: 1em;
-}
-.prose-lesson h2 {
-  @apply mt-8 font-sans text-[1.9375rem] font-semibold tracking-[-0.02em] text-ink;
-}
-.prose-lesson h3 {
-  @apply mt-6 font-sans text-[1.375rem] font-semibold text-ink;
-}
-.prose-lesson a {
-  @apply font-medium text-brand underline decoration-brand-2/40 underline-offset-[3px] hover:decoration-brand-2;
-}
-.prose-lesson ul {
-  @apply list-disc space-y-1.5 pl-6 marker:text-brand-2;
-}
-.prose-lesson ol {
-  @apply list-decimal space-y-1.5 pl-6 marker:font-sans marker:text-[0.85em] marker:font-semibold marker:text-brand-2;
-}
-.prose-lesson code {
-  @apply rounded-[5px] bg-surface-2 px-1.5 py-0.5 font-mono text-[0.8em] text-ink;
-}
-.prose-lesson pre code {
-  @apply bg-transparent p-0;
-}
-.prose-lesson pre {
-  @apply overflow-x-auto rounded-[12px] bg-ink p-4 text-sm text-surface;
-}
-.prose-lesson blockquote {
-  @apply rounded-r-[12px] border-l-[3px] border-brand-2 bg-surface py-3 pr-4 pl-5 text-ink-2;
-}
-.prose-lesson table {
-  @apply w-full border-collapse font-sans text-sm;
-}
-.prose-lesson th,
-.prose-lesson td {
-  @apply border border-line px-3 py-2 text-left;
-}
-.prose-lesson strong {
-  @apply font-semibold text-ink;
-}
-.prose-lesson em {
-  font-style: italic;
-}
-
-/* Lead paragraph style */
-.lead {
-  font-family: var(--font-newsreader), ui-serif, Georgia, serif;
-  font-size: 1.4375rem;
-  line-height: 1.6;
-  color: var(--ink);
-}
-
-input[type="range"] {
-  accent-color: var(--brand-2);
+  .todo {
+    @apply box-decoration-clone bg-blush px-2 text-ink;
+  }
+  .num {
+    @apply grid shrink-0 place-items-center rounded-full font-extrabold;
+  }
 }
