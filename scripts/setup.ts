@@ -1,34 +1,31 @@
 /**
- * Applies migrations to the Neon database and seeds content.
- *
- *   npm run setup             # migrate, then seed only if the database has no content
- *   npm run setup -- --reset  # DROP all tables and data, then migrate and seed from scratch
+ * Applies database migrations, and creates the first admin from SEED_ADMIN_EMAIL and
+ * SEED_ADMIN_PASSWORD if there is no admin yet. Safe to run again.
  */
 import path from "node:path";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { count, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
+import { hashPassword } from "../lib/auth/password";
 
 async function main() {
-  const reset = process.argv.includes("--reset");
   const { db, pool } = await import("../lib/db");
-  const schema = await import("../lib/db/schema");
-
-  if (reset) {
-    await db.execute(sql`DROP SCHEMA IF EXISTS public CASCADE`);
-    await db.execute(sql`DROP SCHEMA IF EXISTS drizzle CASCADE`);
-    await db.execute(sql`CREATE SCHEMA public`);
-    console.log("• Reset: dropped all tables");
-  }
+  const { users, userProfiles } = await import("../lib/db/schema");
 
   await migrate(db, { migrationsFolder: path.resolve("drizzle") });
-  console.log("• Migrations applied");
+  console.log("Migrations applied");
 
-  const existing = (await db.select({ n: count() }).from(schema.schools))[0]?.n ?? 0;
-  if (existing > 0) {
-    console.log("• Content already present; skipping seed (use --reset to start over)");
-  } else {
-    const { seed } = await import("./seed");
-    await seed(db);
+  const email = process.env.SEED_ADMIN_EMAIL?.toLowerCase();
+  const password = process.env.SEED_ADMIN_PASSWORD;
+  const admins = await db.select({ id: users.id }).from(users).where(eq(users.role, "admin")).limit(1);
+  if (admins.length) console.log("An admin account already exists");
+  else if (!email || !password) console.log("No admin created: set SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD");
+  else {
+    const id = crypto.randomUUID();
+    await db.transaction(async (tx) => {
+      await tx.insert(users).values({ id, email, passwordHash: await hashPassword(password), role: "admin" });
+      await tx.insert(userProfiles).values({ userId: id, displayName: "Admin" });
+    });
+    console.log(`Admin created: ${email}`);
   }
   await pool.end();
 }

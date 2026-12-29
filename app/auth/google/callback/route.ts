@@ -11,6 +11,7 @@ import {
   upsertGoogleUser,
 } from "@/lib/auth/google";
 import { createSession } from "@/lib/auth/session";
+import { safeNext } from "@/lib/utils";
 
 const safeEqual = (a: string, b: string) => {
   const x = Buffer.from(a);
@@ -38,9 +39,9 @@ export async function GET(request: NextRequest) {
   let destination: string;
   try {
     const profile = await exchangeCodeForProfile(code, codeVerifier);
-    const { userId, isNew } = await upsertGoogleUser(profile);
+    const { userId } = await upsertGoogleUser(profile);
     await createSession(userId);
-    destination = next ?? (isNew ? "/get-started" : "/dashboard");
+    destination = safeNext(next) ?? "/dashboard";
   } catch (e) {
     console.error("[google-auth]", e instanceof Error ? e.message : e);
     destination = "/login?error=google_failed";

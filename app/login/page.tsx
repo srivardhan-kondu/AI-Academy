@@ -1,22 +1,25 @@
-import { redirect } from "next/navigation";
 import type { Metadata } from "next";
-import { getCurrentUser } from "@/lib/auth/session";
-import { isGoogleEnabled } from "@/lib/auth/google";
+import { redirect } from "next/navigation";
 import { LoginForm } from "@/components/auth-forms";
 import { AuthError, GoogleSignInButton } from "@/components/google-sign-in";
+import { SeatLayout } from "@/components/seat-layout";
+import { showGoogleButton } from "@/lib/auth/google";
+import { getCurrentUser } from "@/lib/auth/session";
+import { safeNext } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "Sign in", robots: { index: false } };
+export const metadata: Metadata = { title: "Log in", robots: { index: false } };
 
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const { next, error } = await searchParams;
-  if (await getCurrentUser()) redirect("/dashboard");
-  const nextPath = typeof next === "string" ? next : undefined;
+  const nextPath = safeNext(next) ?? undefined;
+  if (await getCurrentUser()) redirect(nextPath ?? "/dashboard");
   return (
-    <div className="container-page max-w-md py-16">
-      <h1 className="mb-6 text-center text-3xl font-bold">Welcome back</h1>
-      <AuthError code={typeof error === "string" ? error : undefined} />
-      {isGoogleEnabled() && <GoogleSignInButton next={nextPath} />}
-      <LoginForm next={nextPath} />
-    </div>
+    <SeatLayout title="Log in" intro={nextPath === "/book" ? "One quick step, then you can pay. Your booking details are saved." : undefined}>
+      <div className="max-w-md">
+        <AuthError code={typeof error === "string" ? error : undefined} />
+        {showGoogleButton() && <GoogleSignInButton next={nextPath} />}
+        <LoginForm next={nextPath} />
+      </div>
+    </SeatLayout>
   );
 }

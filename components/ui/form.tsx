@@ -1,26 +1,22 @@
 "use client";
 
-import { useActionState, type ReactNode } from "react";
+import { useActionState, type ComponentProps, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 
 export type ActionState = { ok?: boolean; message?: string; errors?: Record<string, string> } | null;
 
 export function SubmitButton({
   children,
-  className = "btn-primary",
+  className = "btn btn-dark",
   pendingText = "Saving…",
-  name,
-  value,
 }: {
   children: ReactNode;
   className?: string;
   pendingText?: string;
-  name?: string;
-  value?: string;
 }) {
   const { pending } = useFormStatus();
   return (
-    <button type="submit" className={className} disabled={pending} aria-disabled={pending} name={name} value={value}>
+    <button type="submit" className={className} disabled={pending} aria-disabled={pending}>
       {pending ? pendingText : children}
     </button>
   );
@@ -46,22 +42,23 @@ export function ActionForm({
 }
 
 export function FormMessage({ state }: { state: ActionState }) {
-  if (!state?.message && !state?.errors) return null;
+  if (!state?.message) return null;
   return (
-    <div
-      role={state.ok ? "status" : "alert"}
-      className={`mt-3 rounded-lg px-3 py-2 text-sm ${state.ok ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800"}`}
-    >
+    <p role={state.ok ? "status" : "alert"} className="notice mt-4">
       {state.message}
-      {state.errors && (
-        <ul className="mt-1 list-disc pl-5">
-          {Object.entries(state.errors).map(([k, v]) => (
-            <li key={k}>
-              <strong>{k}:</strong> {v}
-            </li>
-          ))}
-        </ul>
-      )}
+    </p>
+  );
+}
+
+/** A labelled input that shows its own error underneath. */
+export function Field({ label, error, hint, ...input }: { label: string; error?: string; hint?: string } & ComponentProps<"input">) {
+  const note = error ?? hint;
+  const id = input.id ?? input.name;
+  return (
+    <div>
+      <label htmlFor={id} className="label">{label}</label>
+      <input {...input} id={id} className="input" aria-invalid={error ? true : undefined} aria-describedby={note ? `${id}-note` : undefined} />
+      {note && <p id={`${id}-note`} className={error ? "field-error" : "mt-2 text-base"}>{note}</p>}
     </div>
   );
 }

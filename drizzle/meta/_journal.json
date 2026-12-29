@@ -15,6 +15,20 @@
       "when": 1795176258950,
       "tag": "0001_google_oauth",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798552150709,
+      "tag": "0002_bookings",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798552151398,
+      "tag": "0003_forget_academy_tables",
+      "breakpoints": true
     }
   ]
 }
