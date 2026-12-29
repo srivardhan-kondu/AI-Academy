@@ -243,3 +243,17 @@ export const QUESTIONS = [
     a: "Week 1 starts with arrays, time complexity and your first SQL query. If you are not sure you are ready, talk to us before you book.",
   },
 ];
+
+/** Well-known campus recruiters. Not partners: keep the note under the list on the home page. */
+export const COMPANIES = [
+  {
+    title: "IT services",
+    text: "Expect aptitude, basic coding, SQL and a speaking round.",
+    names: ["TCS", "Infosys", "Wipro", "Accenture", "Cognizant", "Capgemini", "HCLTech", "Tech Mahindra"],
+  },
+  {
+    title: "Product companies",
+    text: "Expect algorithm questions, solved live and explained aloud.",
+    names: ["Amazon", "Microsoft", "Google", "Adobe", "Flipkart", "Zoho", "PhonePe", "Walmart"],
+  },
+];

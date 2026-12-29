@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ALGORITHMS, INCLUDED, MONTHS, QUESTIONS, STEPS } from "@/content/programme";
+import { ALGORITHMS, COMPANIES, INCLUDED, MONTHS, QUESTIONS, STEPS } from "@/content/programme";
 import { AlgorithmPicker } from "@/components/algorithm-picker";
 import { Dots, SeatDots } from "@/components/dots";
 import { Fact } from "@/components/fact";
@@ -90,6 +90,24 @@ export default function HomePage() {
             ))}
           </ul>
           <Link href="/syllabus" className="btn btn-line mt-10">See all 12 weeks</Link>
+        </section>
+
+        <section className="wrap pb-20">
+          <h2 className="h2">Companies you can prepare for</h2>
+          <div className="mt-8 grid gap-x-12 gap-y-12 md:grid-cols-2">
+            {COMPANIES.map((group) => (
+              <div key={group.title} className="border-t-[3px] border-ink pt-5">
+                <h3 className="text-[1.375rem] font-bold">{group.title}</h3>
+                <p className="mt-0.5">{group.text}</p>
+                <ul className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4">
+                  {group.names.map((name) => (
+                    <li key={name} className="display text-[1.75rem] md:text-[2.125rem]">{name}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+          <p className="mt-9 max-w-[43rem]">Hiring rounds change by company and year. We are not partnered with these companies, and no course can promise you a job.</p>
         </section>
 
         <section id="fee" className="bg-orange">
