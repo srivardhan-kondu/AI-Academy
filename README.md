@@ -39,6 +39,10 @@ How a booking works:
 
 Create an OAuth "Web application" client in Google Cloud Console with the redirect URI `<NEXT_PUBLIC_SITE_URL>/auth/google/callback`, then set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. In production the button is hidden until both are set.
 
+## Class links
+
+Set `CLASS_URL` (Google Meet or Zoom) and `WHATSAPP_GROUP_URL` (group invite). They appear on "My seat" for paid students only. Never put them in the code: this repository is public. Redeploy after changing them.
+
 ## Bookings
 
 Log in as an admin and open `/admin` to see every booking.

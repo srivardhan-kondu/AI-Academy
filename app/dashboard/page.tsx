@@ -6,6 +6,7 @@ import { SiteHeader } from "@/components/site-header";
 import { WhatsAppLink } from "@/components/whatsapp-link";
 import { requireUser } from "@/lib/auth/session";
 import { getBooking, reconcile } from "@/lib/bookings";
+import { classLinks } from "@/lib/class-links";
 import { FEE, batch, site } from "@/lib/site";
 import { formatDate } from "@/lib/utils";
 
@@ -23,6 +24,8 @@ export default async function DashboardPage() {
     if (paid) booking = await getBooking(user.id);
   }
   const paid = booking?.status === "paid" ? booking : null;
+  // The links reach the browser only when the seat is paid for.
+  const links = paid && classLinks();
 
   return (
     <>
@@ -41,6 +44,13 @@ export default async function DashboardPage() {
                     ? "We have your details, but no payment yet. If you have just paid, wait a minute and reload this page before you try again."
                     : `${FEE} for all 3 months. Only ${batch.seats} students in the batch.`}
             </p>
+            {links && (links.join || links.whatsappGroup) && (
+              <div className="mt-7 flex flex-wrap gap-3.5">
+                {links.join && <a href={links.join} target="_blank" rel="noopener noreferrer" className="btn btn-dark">Join class</a>}
+                {links.whatsappGroup && <a href={links.whatsappGroup} target="_blank" rel="noopener noreferrer" className="btn btn-line">Join the WhatsApp group</a>}
+              </div>
+            )}
+            {links && !links.join && <p className="mt-4 text-[1.25rem] font-semibold">Your class link will appear here before classes start.</p>}
             {!paid && <Link href="/book" className="btn btn-dark mt-7">{booking?.status === "created" ? "Finish booking" : "Book your seat"}</Link>}
           </div>
         </section>

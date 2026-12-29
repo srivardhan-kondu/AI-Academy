@@ -228,6 +228,13 @@ test("deleting an account keeps the payment record", async () => {
   assert.equal(rows[0].userId, null);
 });
 
+test("class links must be https", async () => {
+  const { classLinks } = await import("../lib/class-links");
+  process.env.CLASS_URL = "javascript:alert(1)";
+  process.env.WHATSAPP_GROUP_URL = "https://chat.whatsapp.com/abc";
+  assert.deepEqual(classLinks(), { join: null, whatsappGroup: "https://chat.whatsapp.com/abc" });
+});
+
 test("Google ID-token claims are validated", () => {
   const { validateIdTokenClaims } = m.google;
   const now = 1_800_000_000;
