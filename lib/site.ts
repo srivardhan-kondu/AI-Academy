@@ -15,7 +15,7 @@ export const batch = {
   feeRupees: 4500,
   seats: 30,
   startDate: "18 January 2027" as string | null,
-  classTime: null as string | null,
+  classTime: "Monday to Friday, 7 pm to 9 pm",
   where: "Online" as string | null,
   /** 10-digit Indian WhatsApp number. */
   whatsapp: "6302771540",
