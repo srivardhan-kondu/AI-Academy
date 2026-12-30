@@ -35,7 +35,7 @@ let m: Mods;
 
 /* A tiny in-memory PayU. */
 type Txn = import("../lib/payu").PayuTransaction;
-type FakeLink = { invoiceNumber: string; paymentLink: string; active: boolean; expiryDate: string; totalAmount: number; subAmount: number; maxPaymentsAllowed: number; udf: Record<string, string>; txns: Txn[] };
+type FakeLink = { invoiceNumber: string; paymentLink: string; active: boolean; expiryDate: string; totalAmount: number; totalAmountCollected: number; subAmount: number; maxPaymentsAllowed: number; udf: Record<string, string>; txns: Txn[] };
 const links = new Map<string, FakeLink>();
 /** What PayU does when the site tries to turn a link off. */
 let closing: "works" | "ignored" | "refused" = "works";
@@ -53,7 +53,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   if (init?.method === "POST") {
     const body = JSON.parse(String(init.body));
     assert.ok(body.invoiceNumber.length <= 25, "PayU allows 25 characters");
-    links.set(body.invoiceNumber, { ...body, totalAmount: body.subAmount, paymentLink: `https://pay.test/${body.invoiceNumber}`, active: true, txns: [] });
+    links.set(body.invoiceNumber, { ...body, totalAmount: body.subAmount, totalAmountCollected: 0, paymentLink: `https://pay.test/${body.invoiceNumber}`, active: true, txns: [] });
     return ok(links.get(body.invoiceNumber));
   }
   const link = links.get(id);
@@ -64,7 +64,8 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     if (closing === "works") link.active = JSON.parse(String(init.body)).active;
     return ok(link);
   }
-  if (!sub) return ok(link);
+  // Reading a link gives the expiry in another format than creating one.
+  if (!sub) return ok({ ...link, expiryDate: `${link.expiryDate.replace(" ", "T")}.000+05:30` });
   // The live API has no "/transactions" address, and "/txns" needs a date range.
   if (sub !== "txns") return json({ status: 404, message: "No static resource", result: null }, 404);
   const [from, to] = [url.searchParams.get("dateFrom"), url.searchParams.get("dateTo")];
@@ -113,10 +114,11 @@ async function makeStudents(n: number) {
 const reset = () => m.db.db.delete(m.schema.bookings);
 /** Add a transaction to the link of a booking, as PayU does when a student pays. */
 function pay(invoice: string, extra: Partial<Txn> = {}): Txn {
-  const t: Txn = { transactionId: `txn_${crypto.randomUUID()}`, status: "success", createdOn: `${m.payu.toPayuTime(new Date())}.0`, ...extra };
+  const t: Txn = { transactionId: `txn_${crypto.randomUUID()}`, paymentId: 1, status: "success", createdOn: `${m.payu.toPayuTime(new Date())}.0`, ...extra };
   const link = links.get(invoice)!;
   link.txns.push(t);
-  if (t.status === "success") link.active = false;
+  // PayU ends a link the moment it is paid.
+  if (t.status === "success") Object.assign(link, { active: false, totalAmountCollected: link.totalAmount, expiryDate: m.payu.toPayuTime(new Date()) });
   return t;
 }
 /** Hold a seat and open the payment page. */
@@ -215,6 +217,8 @@ test("no second link while the first one might still take money", async () => {
     assert.equal(retry.result.step, step);
     assert.equal(retry.booking.paymentLinkId, booking.paymentLinkId);
   };
+  link.txns.push({ transactionId: null, paymentId: 944922, status: "initiated", createdOn: `${m.payu.toPayuTime(new Date())}.0` });
+  await same("pay"); // The student opened the page, went back and pressed Pay again.
   link.active = false;
   await same("pending"); // Off before its time: just paid, but the payment is not listed yet.
   link.active = true;
@@ -225,6 +229,9 @@ test("no second link while the first one might still take money", async () => {
   await same("pending");
   closing = "works";
   link.expiryDate = m.payu.toPayuTime(new Date(Date.now() - 60_000));
+  link.totalAmountCollected = batch.feeRupees;
+  await same("pending"); // Paid, but the payment is not listed yet.
+  link.totalAmountCollected = 0;
   assert.notEqual((await start(id)).booking.paymentLinkId, booking.paymentLinkId, "an expired link is safe to replace");
 });
 

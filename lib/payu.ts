@@ -9,8 +9,9 @@ const TEST = process.env.PAYU_ENV === "test";
 const AUTH = TEST ? "https://uat-accounts.payu.in" : "https://accounts.payu.in";
 const API = TEST ? "https://uatoneapi.payu.in" : "https://oneapi.payu.in";
 
-export type PayuLink = { invoiceNumber: string; paymentLink: string; active: boolean; expiryDate: string; totalAmount: number };
-export type PayuTransaction = { transactionId: string; status: string; createdOn: string };
+export type PayuLink = { invoiceNumber: string; paymentLink: string; active: boolean; expiryDate: string; totalAmount: number; totalAmountCollected?: number };
+/** An attempt that was only opened has the status "initiated" and no transaction ID yet. */
+export type PayuTransaction = { transactionId: string | null; paymentId: string | number | null; status: string; createdOn: string };
 
 /** PayU understood the request and said no, e.g. "Payment link not found." */
 export class PayuRejected extends Error {}
@@ -56,9 +57,10 @@ async function call<T>(method: "GET" | "POST" | "PUT", path: string, body?: obje
 }
 
 const IST_OFFSET = 5.5 * 60 * 60_000;
-/** PayU writes times as "YYYY-MM-DD HH:mm:ss" in Indian time. */
+/** PayU takes times as "YYYY-MM-DD HH:mm:ss" in Indian time. */
 export const toPayuTime = (d: Date) => new Date(d.getTime() + IST_OFFSET).toISOString().slice(0, 19).replace("T", " ");
-export const fromPayuTime = (s: string) => new Date(`${s.replace(" ", "T")}+05:30`);
+/** It answers in the same format, or as "YYYY-MM-DDTHH:mm:ss.000+05:30". */
+export const fromPayuTime = (s: string) => new Date(/([+-]\d\d:?\d\d|Z)$/.test(s) ? s : `${s.replace(" ", "T")}+05:30`);
 
 export const createLink = (o: {
   invoiceNumber: string;
@@ -114,7 +116,7 @@ export async function fetchTransactions(invoiceNumber: string, since: Date): Pro
   const result = await call<{ data?: PayuTransaction[] | null } | null>("GET", `${at(invoiceNumber)}/txns?${query}`);
   const list = result?.data ?? [];
   // Fail loudly: a payment must never be missed in silence.
-  if (!Array.isArray(list) || list.some((t) => !t.transactionId || !t.status)) throw new Error("PayU sent transactions in an unknown format");
+  if (!Array.isArray(list) || list.some((t) => typeof t.status !== "string")) throw new Error("PayU sent transactions in an unknown format");
   return list;
 }
 

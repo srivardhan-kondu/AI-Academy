@@ -18,12 +18,18 @@ function createPool() {
   // every connection uses it from its very first query. Requires a direct (non-pooled) URL.
   const schemaName = process.env.DATABASE_SCHEMA;
   if (schemaName && !/^[a-z_][a-z0-9_]*$/.test(schemaName)) throw new Error("Invalid DATABASE_SCHEMA");
-  return new Pool({
+  const pool = new Pool({
     connectionString: connectionString(),
     max: 10,
     idleTimeoutMillis: 30_000,
+    // Fail with an error instead of leaving a student waiting for ever.
+    connectionTimeoutMillis: 10_000,
     ...(schemaName ? { options: `-c search_path=${schemaName}` } : {}),
   });
+  // The database closes idle connections. Without a listener that would crash the server in the
+  // middle of someone else's request; the pool opens a new connection by itself.
+  pool.on("error", (e) => console.error("[db] idle connection lost:", e.message));
+  return pool;
 }
 
 const pool = globalForDb.__pool ?? (globalForDb.__pool = createPool());

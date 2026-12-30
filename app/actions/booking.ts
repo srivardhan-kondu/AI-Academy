@@ -21,12 +21,12 @@ export async function startBooking(formData: FormData): Promise<StartResult> {
       errors: Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message])),
     };
   }
-  const user = await getCurrentUser();
-  if (!user) return { step: "login" };
-  if (!rateLimit(`book:${user.id}`, 10, 10 * 60_000)) return { step: "error", message: "Too many attempts. Please wait a few minutes." };
-  if (!isPayuEnabled()) return { step: "error", message: "Online payment is not open yet. Please talk to us to book your seat." };
-
   try {
+    const user = await getCurrentUser();
+    if (!user) return { step: "login" };
+    if (!rateLimit(`book:${user.id}`, 10, 10 * 60_000)) return { step: "error", message: "Too many attempts. Please wait a few minutes." };
+    if (!isPayuEnabled()) return { step: "error", message: "Online payment is not open yet. Please talk to us to book your seat." };
+
     const booking = await holdSeat(user.id, parsed.data);
     if (!booking) {
       return { step: "error", message: "Every seat is booked or being paid for right now. Please try again in 20 minutes, or talk to us." };

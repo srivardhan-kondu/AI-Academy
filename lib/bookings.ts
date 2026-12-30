@@ -88,6 +88,8 @@ export async function ensureLink(booking: Booking): Promise<LinkResult> {
         if (!(await settle(booking.id, current))) throw new Error(`PayU shows a payment for ${current} that does not match the booking`);
         return { step: "paid" };
       }
+      // PayU marks a link as expired the moment it is paid, so expired alone does not mean unpaid.
+      if (Number(link.totalAmountCollected) > 0) return { step: "pending" };
       const left = fromPayuTime(link.expiryDate).getTime() - Date.now();
       if (link.active && !(left <= MIN_LINK_MS)) return { step: "pay", url: link.paymentLink };
       // Money may still arrive through the old link, so do not offer a second one yet.
@@ -132,21 +134,22 @@ export async function settle(bookingId: string, invoiceNumber: string): Promise<
   if (!booking) return false;
   const payment = (await fetchTransactions(invoiceNumber, booking.createdAt)).find(isSuccess);
   if (!payment) return false;
+  const paymentId = String(payment.transactionId ?? payment.paymentId ?? invoiceNumber);
   // PayU lists the settled amount, which can be lower than what the student paid. The link has
   // one fixed price that only our server sets, so check that instead.
   const link = await fetchLink(invoiceNumber);
   if (Math.round(Number(link.totalAmount) * 100) !== booking.amountPaise) {
-    console.error("[payu] a payment does not match the price of the booking:", payment.transactionId);
+    console.error("[payu] a payment does not match the price of the booking:", paymentId);
     return false;
   }
   const saved = await db
     .update(bookings)
-    .set({ status: "paid", paymentLinkId: invoiceNumber, paymentId: payment.transactionId, paidAt: new Date() })
+    .set({ status: "paid", paymentLinkId: invoiceNumber, paymentId, paidAt: new Date() })
     .where(and(eq(bookings.id, booking.id), eq(bookings.status, "created")))
     .returning({ id: bookings.id });
   if (saved.length) return true;
   const [now] = await db.select().from(bookings).where(eq(bookings.id, booking.id));
-  if (now?.paymentId !== payment.transactionId) console.error("[payu] a second payment arrived for a booking, check if it needs a refund:", payment.transactionId);
+  if (now?.paymentId !== paymentId) console.error("[payu] a second payment arrived for a booking, check if it needs a refund:", paymentId);
   return now?.status === "paid";
 }
 
