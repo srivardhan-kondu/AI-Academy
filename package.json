@@ -8,6 +8,7 @@
     "start": "next start -p 3003",
     "lint": "eslint",
     "setup": "tsx --env-file-if-exists=.env.local scripts/setup.ts",
+    "indexnow": "tsx scripts/indexnow.ts",
     "db:generate": "drizzle-kit generate",
     "typecheck": "tsc --noEmit",
     "test": "tsx --env-file-if-exists=.env.local --conditions=react-server --test tests/core.test.ts"

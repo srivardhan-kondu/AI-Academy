@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { eq } from "drizzle-orm";
 import { changePassword, deleteAccount } from "@/app/actions/profile";
+import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { ActionForm, Field, SubmitButton } from "@/components/ui/form";
 import { requireUser } from "@/lib/auth/session";
@@ -15,7 +16,7 @@ export default async function AccountPage() {
   const hasPassword = Boolean(row?.passwordHash);
   return (
     <>
-      <SiteHeader links={[{ href: "/", label: "Home" }, { href: "/syllabus", label: "Syllabus" }]} />
+      <SiteHeader book={false} />
       <main id="main" className="wrap pb-24 pt-5">
         <h1 className="display text-[4.25rem] md:text-[6rem]">Account</h1>
         <p className="mt-3 break-words text-[1.25rem] font-medium">{user.email}</p>
@@ -40,6 +41,7 @@ export default async function AccountPage() {
           </section>
         </div>
       </main>
+      <SiteFooter book={false} />
     </>
   );
 }

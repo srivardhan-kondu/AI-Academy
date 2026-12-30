@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { FEE_INCLUDES } from "@/content/programme";
 import { SeatDots } from "@/components/dots";
+import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { FEE, batch, site } from "@/lib/site";
 
@@ -8,7 +9,7 @@ import { FEE, batch, site } from "@/lib/site";
 export function SeatLayout({ title, intro, children }: { title: string; intro?: string; children: ReactNode }) {
   return (
     <>
-      <SiteHeader links={[{ href: "/", label: "Home" }, { href: "/syllabus", label: "Syllabus" }]} />
+      <SiteHeader book={false} />
       <main id="main" className="wrap grid gap-x-16 gap-y-12 pb-24 pt-5 lg:grid-cols-[28.3125rem_minmax(0,1fr)] lg:items-start">
         <div className="lg:order-2">
           <h1 className="display text-[4rem] leading-[0.92] md:text-[5.9rem]">{title}</h1>
@@ -27,6 +28,7 @@ export function SeatLayout({ title, intro, children }: { title: string; intro?: 
           <p className="mt-3 font-bold">Only {batch.seats} students in the whole batch</p>
         </aside>
       </main>
+      <SiteFooter book={false} />
     </>
   );
 }

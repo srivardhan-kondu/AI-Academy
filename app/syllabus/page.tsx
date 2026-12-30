@@ -1,20 +1,21 @@
-import type { Metadata } from "next";
 import Link from "next/link";
 import { ALGORITHMS, MONTHS } from "@/content/programme";
 import { Dots } from "@/components/dots";
+import { JsonLd } from "@/components/json-ld";
+import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
+import { pageMetadata } from "@/lib/pages";
+import { breadcrumbSchema } from "@/lib/schema-org";
 import { FEE, batch } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = {
-  title: "12-week syllabus",
-  description: "What you study every week, from your first algorithm to a full mock placement drive.",
-};
+export const metadata = pageMetadata("/syllabus");
 
 export default function SyllabusPage() {
   return (
     <>
-      <SiteHeader links={[{ href: "/", label: "Home" }]} book />
+      <JsonLd graph={[breadcrumbSchema("/syllabus")]} />
+      <SiteHeader />
       <main id="main">
         <div className="wrap pb-14 pt-9">
           <h1 className="display text-[4.5rem] md:text-[6.75rem]">12-week syllabus</h1>
@@ -79,16 +80,17 @@ export default function SyllabusPage() {
             </div>
           </section>
         ))}
-      </main>
-      <footer className="bg-ink text-white">
-        <div className="wrap flex flex-wrap items-center justify-between gap-6 py-12">
-          <div>
-            <p className="display text-[2.75rem]">{FEE} for all 3 months</p>
-            <p className="mt-2 font-bold">Only {batch.seats} students in the batch</p>
+        <section aria-label="Fee" className="bg-orange">
+          <div className="wrap flex flex-wrap items-center justify-between gap-6 py-12">
+            <div>
+              <p className="display text-[2.75rem]">{FEE} for all 3 months</p>
+              <p className="mt-2 font-bold">Only {batch.seats} students in the batch</p>
+            </div>
+            <Link href="/book" className="btn btn-dark">Book your seat</Link>
           </div>
-          <Link href="/book" className="btn btn-orange">Book your seat</Link>
-        </div>
-      </footer>
+        </section>
+      </main>
+      <SiteFooter />
     </>
   );
 }

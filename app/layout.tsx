@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Analytics } from "@vercel/analytics/next";
 import { Archivo } from "next/font/google";
+import { GoogleAnalytics } from "@/components/google-analytics";
 import { site } from "@/lib/site";
 import { siteUrl } from "@/lib/utils";
 import "./globals.css";
@@ -10,8 +11,8 @@ const archivo = Archivo({ variable: "--font-archivo", subsets: ["latin", "latin-
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl()),
-  title: { default: `${site.name}: ${site.tagline}`, template: `%s · ${site.name}` },
-  description: site.description,
+  title: { default: site.name, template: `%s | ${site.name}` },
+  description: site.summary,
   openGraph: { siteName: site.name, type: "website" },
 };
 
@@ -24,6 +25,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </a>
         {children}
         <Analytics />
+        <GoogleAnalytics />
       </body>
     </html>
   );

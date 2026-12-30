@@ -1,17 +1,32 @@
 import Link from "next/link";
-import { ALGORITHMS, COMPANIES, INCLUDED, MONTHS, QUESTIONS, STEPS } from "@/content/programme";
+import { ALL_QUESTIONS, WHO_FOR, WHO_NOT_FOR } from "@/content/faq";
+import { ALGORITHMS, COMPANIES, INCLUDED, MONTHS, STEPS } from "@/content/programme";
 import { AlgorithmPicker } from "@/components/algorithm-picker";
 import { Dots, SeatDots } from "@/components/dots";
 import { Fact } from "@/components/fact";
+import { InstructorDetails } from "@/components/instructor";
+import { JsonLd } from "@/components/json-ld";
+import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
-import { WhatsAppLink } from "@/components/whatsapp-link";
-import { FEE, batch, site } from "@/lib/site";
+import { pageMetadata } from "@/lib/pages";
+import { courseSchema, faqSchema, organizationSchema, personSchema } from "@/lib/schema-org";
+import { FEE, batch, instructor, site, unconfirmed } from "@/lib/site";
 
-const NAV = [
-  { href: "/syllabus", label: "Syllabus" },
-  { href: "/#fee", label: "Fee" },
-  { href: "/#questions", label: "Questions" },
-];
+export const metadata = pageMetadata("/");
+
+const FACTS = [
+  ["Course", "Live online DSA placement course"],
+  ["Length", "3 months (12 weeks)"],
+  ["Class time", batch.classTime],
+  ["Next batch", batch.startDate],
+  ["Batch size", `${batch.seats} students`],
+  ["Fee", `${FEE} in total`],
+  ["Refunds", batch.refundRule],
+  ["Language", unconfirmed.language],
+  ["Certificate", unconfirmed.certificate],
+  ["Recordings", unconfirmed.recordings],
+  ["Doubt support", unconfirmed.doubtSupport],
+].filter((row): row is [string, string] => row[1] !== null);
 
 export default function HomePage() {
   const details = [
@@ -21,19 +36,19 @@ export default function HomePage() {
   ];
   return (
     <>
+      <JsonLd graph={[organizationSchema(), personSchema(), courseSchema(), faqSchema(ALL_QUESTIONS)]} />
       <div className="bg-orange">
-        <SiteHeader links={NAV} />
+        <SiteHeader />
         <section className="wrap pb-12 pt-5 md:pb-[4.5rem]">
-          <h1 className="display text-[clamp(4.5rem,11.05vw,8.84rem)]">{site.name}</h1>
+          <p className="display text-[clamp(4.5rem,11.05vw,8.84rem)]">{site.name}</p>
           <div className="mt-10 grid gap-x-14 gap-y-10 md:mt-8 lg:grid-cols-2">
             <div className="lg:order-2 lg:pl-1">
-              <h2 className="h2 text-balance">{site.tagline}</h2>
-              <p className="mt-5 text-[1.25rem] font-medium">{site.description}</p>
+              <h1 className="h2 text-balance">{site.headline}</h1>
+              <p className="mt-5 text-[1.25rem] font-medium">{site.summary}</p>
               <div className="mt-6 flex gap-3.5 max-sm:flex-col max-sm:items-start">
                 <Link href="/book" className="btn btn-dark">Book your seat</Link>
                 <Link href="/syllabus" className="btn btn-line">See the syllabus</Link>
               </div>
-              <p className="mt-5 font-semibold">{FEE} for all 3 months. Only {batch.seats} students in the batch.</p>
             </div>
             <div className="lg:order-1">
               <Dots value="15" className="w-full" />
@@ -66,6 +81,29 @@ export default function HomePage() {
               </li>
             ))}
           </ul>
+        </section>
+
+        <section className="wrap grid gap-x-12 gap-y-12 pb-20 lg:grid-cols-2">
+          <div>
+            <h2 className="h2">Course facts</h2>
+            <table className="mt-8 w-full border-b-2 border-ink text-left">
+              <tbody>
+                {FACTS.map(([label, value]) => (
+                  <tr key={label} className="border-t-2 border-ink align-top">
+                    <th scope="row" className="w-36 py-3 pr-4 font-bold">{label}</th>
+                    <td className="py-3">{value}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div>
+            <h2 className="h2">Is this course for you?</h2>
+            <h3 className="mt-8 border-t-2 border-ink pt-3 text-[1.375rem] font-bold">Yes, if</h3>
+            <ul className="mt-2 list-disc space-y-2 pl-5">{WHO_FOR.map((t) => <li key={t}>{t}</li>)}</ul>
+            <h3 className="mt-7 border-t-2 border-ink pt-3 text-[1.375rem] font-bold">No, if</h3>
+            <ul className="mt-2 list-disc space-y-2 pl-5">{WHO_NOT_FOR.map((t) => <li key={t}>{t}</li>)}</ul>
+          </div>
         </section>
 
         <section className="bg-ink text-white">
@@ -110,6 +148,17 @@ export default function HomePage() {
           <p className="mt-9 max-w-[43rem]">Hiring rounds change by company and year. We are not partnered with these companies, and no course can promise you a job.</p>
         </section>
 
+        <section className="wrap grid gap-x-12 gap-y-6 pb-20 md:grid-cols-3">
+          <h2 className="h2">Your instructor</h2>
+          <div className="space-y-6 md:col-span-2">
+            <div>
+              <h3 className="display text-[2.125rem]">{instructor.name}</h3>
+              <p className="mt-2">Teaches the live classes for {site.name}. <Link className="link" href="/about">More about {instructor.name} and the course</Link>.</p>
+            </div>
+            <InstructorDetails />
+          </div>
+        </section>
+
         <section id="fee" className="bg-orange">
           <div className="wrap grid gap-x-14 gap-y-12 py-[4.75rem] lg:grid-cols-2 lg:items-center">
             <div>
@@ -140,30 +189,19 @@ export default function HomePage() {
         </section>
 
         <section id="questions" className="wrap grid gap-x-12 gap-y-8 py-20 lg:grid-cols-2">
-          <h2 className="h2">Questions students ask</h2>
+          <div>
+            <h2 className="h2">Questions students ask</h2>
+            <p className="mt-4"><Link className="link" href="/faq">Read all questions and answers on one page</Link></p>
+          </div>
           <div className="border-b-2 border-ink">
-            {QUESTIONS.map((item, i) => (
+            {ALL_QUESTIONS.map((item, i) => (
               <Question key={item.q} q={item.q} open={i === 0}>{item.a}</Question>
             ))}
-            <Question q="Can I get a refund?">{batch.refundRule}</Question>
           </div>
         </section>
       </main>
 
-      <footer className="bg-ink text-white">
-        <div className="wrap grid gap-8 py-12 md:grid-cols-[1fr_1fr_auto] md:items-end">
-          <div>
-            <p className="display text-[2.5rem]">{site.name}</p>
-            <p className="mt-2 font-bold">{site.org}</p>
-          </div>
-          <div>
-            <p className="font-bold">Talk to us before you book</p>
-            <p className="mt-1.5"><WhatsAppLink /></p>
-            <p className="mt-1.5"><a className="link" href={`mailto:${batch.email}`}>{batch.email}</a></p>
-          </div>
-          <Link href="/book" className="btn btn-orange justify-self-start">Book your seat</Link>
-        </div>
-      </footer>
+      <SiteFooter />
     </>
   );
 }

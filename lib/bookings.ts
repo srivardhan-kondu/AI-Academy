@@ -3,21 +3,12 @@ import { and, count, eq, gt, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { bookings } from "@/lib/db/schema";
-import { batch } from "@/lib/site";
+import { batch, site } from "@/lib/site";
 import { YEARS } from "@/lib/years";
-import {
-  RazorpayError,
-  capturePayment,
-  createOrder,
-  fetchOrder,
-  fetchOrderPayments,
-  fetchPayment,
-  type RazorpayOrder,
-  type RazorpayPayment,
-} from "@/lib/razorpay";
+import { PayuRejected, closeLink, createLink, fetchLink, fetchTransactions, fromPayuTime, type PayuTransaction } from "@/lib/payu";
+import { siteUrl } from "@/lib/utils";
 
-/** Checkout closes after 15 minutes; the seat is held a little longer than that. */
-export const CHECKOUT_SECONDS = 15 * 60;
+/** A payment link stops working when the hold on the seat ends. */
 const HOLD_MS = 20 * 60_000;
 const SEAT_LOCK = 730_015;
 
@@ -65,82 +56,110 @@ export async function holdSeat(userId: string, details: BookingDetails): Promise
     if (!mine) {
       return (await tx.insert(bookings).values({ ...details, userId, heldUntil, amountPaise: batch.feeRupees * 100 }).returning())[0];
     }
-    // A refunded student who books again needs a fresh order.
-    const restart = mine.status === "refunded" ? { status: "created" as const, razorpayOrderId: null, razorpayPaymentId: null, paidAt: null } : {};
+    // A refunded student who books again needs a fresh payment link.
+    const restart = mine.status === "refunded" ? { status: "created" as const, paymentLinkId: null, paymentId: null, paidAt: null } : {};
     return (await tx.update(bookings).set({ ...details, heldUntil, ...restart }).where(eq(bookings.id, mine.id)).returning())[0];
   });
 }
 
-/** Give the booking a Razorpay order, reusing the earlier one so nobody can pay twice. */
-export async function ensureOrder(booking: Booking): Promise<RazorpayOrder> {
-  const amount = batch.feeRupees * 100;
-  const current = booking.razorpayOrderId;
+/** A link with less time left than this is replaced, so nobody runs out of time while paying. */
+const MIN_LINK_MS = 5 * 60_000;
+/** A bank can take a while to confirm. After a day we stop waiting for an answer. */
+const PENDING_MS = 24 * 60 * 60_000;
+
+const isSuccess = (t: PayuTransaction) => t.status.toLowerCase() === "success";
+const isPending = (t: PayuTransaction) => t.status.toLowerCase() === "pending" && !(Date.now() - fromPayuTime(t.createdOn).getTime() > PENDING_MS);
+
+export type LinkResult = { step: "pay"; url: string } | { step: "paid" } | { step: "pending" };
+
+/** Find or make the one payment link of a booking. At most one link works at a time, and it takes one payment. */
+export async function ensureLink(booking: Booking): Promise<LinkResult> {
+  const current = booking.paymentLinkId;
   if (current) {
-    try {
-      const order = await fetchOrder(current);
-      if (order.status === "paid" || order.amount === amount) return order;
-    } catch (e) {
-      // 400: the order is unknown to this account, e.g. after moving from test to live keys.
-      if (!(e instanceof RazorpayError) || e.status !== 400) throw e;
+    const unknown = (e: unknown) => {
+      if (e instanceof PayuRejected) return null;
+      throw e;
+    };
+    const link = await fetchLink(current).catch(unknown);
+    // PayU does not know the link, e.g. after moving from test to live credentials: make a new one.
+    if (link) {
+      const transactions = (await fetchTransactions(current, booking.createdAt).catch(unknown)) ?? [];
+      if (transactions.some(isSuccess)) {
+        if (!(await settle(booking.id, current))) throw new Error(`PayU shows a payment for ${current} that does not match the booking`);
+        return { step: "paid" };
+      }
+      const left = fromPayuTime(link.expiryDate).getTime() - Date.now();
+      if (link.active && !(left <= MIN_LINK_MS)) return { step: "pay", url: link.paymentLink };
+      // Money may still arrive through the old link, so do not offer a second one yet.
+      if (transactions.some(isPending)) return { step: "pending" };
+      // A link that went off early has probably just been paid. One that is still on must be closed first.
+      const expired = left <= 0;
+      if (!expired && !(link.active && (await closeLink(current)))) return { step: "pending" };
     }
   }
-  const order = await createOrder({ amount, receipt: booking.id, notes: { booking_id: booking.id } });
+
+  const invoiceNumber = `PA${crypto.randomUUID().replaceAll("-", "").slice(0, 20)}`;
+  const link = await createLink({
+    invoiceNumber,
+    bookingId: booking.id,
+    amountRupees: batch.feeRupees,
+    description: site.name,
+    expiresAt: booking.heldUntil,
+    returnUrl: `${siteUrl()}/api/payu/return`,
+    customer: { name: booking.fullName, email: booking.email, phone: booking.mobile },
+  });
   const saved = await db
     .update(bookings)
-    .set({ razorpayOrderId: order.id, amountPaise: amount })
-    .where(and(eq(bookings.id, booking.id), current ? eq(bookings.razorpayOrderId, current) : isNull(bookings.razorpayOrderId)))
+    .set({ paymentLinkId: invoiceNumber, amountPaise: batch.feeRupees * 100 })
+    .where(and(eq(bookings.id, booking.id), eq(bookings.status, "created"), current ? eq(bookings.paymentLinkId, current) : isNull(bookings.paymentLinkId)))
     .returning({ id: bookings.id });
-  if (saved.length) return order;
-  // Another tab saved an order first: use that one.
+  if (saved.length) return { step: "pay", url: link.paymentLink };
+
+  // Another tab got there first: use that link. Nobody has seen this one, so it is fine if closing it fails.
+  await closeLink(invoiceNumber).catch(() => false);
   const [row] = await db.select().from(bookings).where(eq(bookings.id, booking.id));
-  if (!row?.razorpayOrderId) throw new Error("Booking changed while creating an order");
-  return fetchOrder(row.razorpayOrderId);
+  if (row?.status === "paid") return { step: "paid" };
+  if (!row?.paymentLinkId) throw new Error("Booking changed while creating a payment link");
+  return { step: "pay", url: (await fetchLink(row.paymentLinkId)).paymentLink };
 }
 
-/** Record a captured payment. Safe to call any number of times. Returns true if the booking is paid. */
-export async function recordPayment(p: RazorpayPayment): Promise<boolean> {
-  if (!p.order_id || p.status !== "captured" || p.currency !== "INR") return false;
-  await db
-    .update(bookings)
-    .set({ status: "paid", razorpayPaymentId: p.id, paidAt: new Date() })
-    .where(and(eq(bookings.razorpayOrderId, p.order_id), eq(bookings.status, "created"), eq(bookings.amountPaise, p.amount)));
-  const [row] = await db.select({ status: bookings.status }).from(bookings).where(eq(bookings.razorpayOrderId, p.order_id));
-  if (row?.status !== "paid") console.error("[razorpay] captured payment does not match an open booking:", p.id);
-  return row?.status === "paid";
-}
-
-/** Look the payment up at Razorpay, capture it if needed, and record it. */
-export async function settlePayment(paymentId: string): Promise<boolean> {
-  let p = await fetchPayment(paymentId);
-  if (p.status === "authorized") {
-    // Never take money for an order that is not ours.
-    const [ours] = await db
-      .select({ id: bookings.id })
-      .from(bookings)
-      .where(and(eq(bookings.razorpayOrderId, p.order_id ?? ""), eq(bookings.amountPaise, p.amount)));
-    if (!ours) return false;
-    try {
-      p = await capturePayment(p);
-    } catch (e) {
-      // Automatic capture may have got there first.
-      if (!(e instanceof RazorpayError) || e.status !== 400) throw e;
-      p = await fetchPayment(paymentId);
-    }
+/**
+ * Ask PayU whether a link was paid, and book the seat if it was. Safe to call any number of
+ * times. This is the only way a booking becomes paid. Returns true if the booking is paid.
+ */
+export async function settle(bookingId: string, invoiceNumber: string): Promise<boolean> {
+  const [booking] = await db.select().from(bookings).where(eq(bookings.id, bookingId));
+  if (!booking) return false;
+  const payment = (await fetchTransactions(invoiceNumber, booking.createdAt)).find(isSuccess);
+  if (!payment) return false;
+  // PayU lists the settled amount, which can be lower than what the student paid. The link has
+  // one fixed price that only our server sets, so check that instead.
+  const link = await fetchLink(invoiceNumber);
+  if (Math.round(Number(link.totalAmount) * 100) !== booking.amountPaise) {
+    console.error("[payu] a payment does not match the price of the booking:", payment.transactionId);
+    return false;
   }
-  return recordPayment(p);
+  const saved = await db
+    .update(bookings)
+    .set({ status: "paid", paymentLinkId: invoiceNumber, paymentId: payment.transactionId, paidAt: new Date() })
+    .where(and(eq(bookings.id, booking.id), eq(bookings.status, "created")))
+    .returning({ id: bookings.id });
+  if (saved.length) return true;
+  const [now] = await db.select().from(bookings).where(eq(bookings.id, booking.id));
+  if (now?.paymentId !== payment.transactionId) console.error("[payu] a second payment arrived for a booking, check if it needs a refund:", payment.transactionId);
+  return now?.status === "paid";
 }
 
-/** Catch up with Razorpay when the browser closed before we heard about the payment. */
+/** Catch up with PayU when the browser closed before we heard about the payment. */
 export async function reconcile(booking: Booking): Promise<boolean> {
-  if (booking.status !== "created" || !booking.razorpayOrderId) return booking.status === "paid";
-  const payments = await fetchOrderPayments(booking.razorpayOrderId);
-  const done = payments.find((p) => p.status === "captured") ?? payments.find((p) => p.status === "authorized");
-  return done ? settlePayment(done.id) : false;
+  if (booking.status !== "created" || !booking.paymentLinkId) return booking.status === "paid";
+  return settle(booking.id, booking.paymentLinkId);
 }
 
-export async function markRefunded(paymentId: string) {
+/** Free the seat of a student whose money was returned from the PayU Dashboard. */
+export async function markRefunded(bookingId: string) {
   await db
     .update(bookings)
     .set({ status: "refunded" })
-    .where(and(eq(bookings.razorpayPaymentId, paymentId), eq(bookings.status, "paid")));
+    .where(and(eq(bookings.id, bookingId), eq(bookings.status, "paid")));
 }

@@ -1,11 +1,12 @@
 /**
- * Booking, payment and login rules. Run with `npm test`. Razorpay is faked: no real calls.
+ * Booking, payment and login rules. Run with `npm test`. PayU is faked: no real calls.
  * Each run uses a throwaway Postgres schema in the Neon database (dropped afterwards),
  * so real data is never touched.
  */
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
+import { batch } from "../lib/site";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import fs from "node:fs";
 import { Client } from "pg";
@@ -26,38 +27,56 @@ type Mods = {
   db: typeof import("../lib/db");
   schema: typeof import("../lib/db/schema");
   bookings: typeof import("../lib/bookings");
-  razorpay: typeof import("../lib/razorpay");
+  payu: typeof import("../lib/payu");
   orm: typeof import("drizzle-orm");
   google: typeof import("../lib/auth/google");
 };
 let m: Mods;
 
-/* A tiny in-memory Razorpay. */
-type Pay = import("../lib/razorpay").RazorpayPayment;
-const orders = new Map<string, { id: string; amount: number; currency: string; status: string }>();
-const payments = new Map<string, Pay>();
-let created = 0;
+/* A tiny in-memory PayU. */
+type Txn = import("../lib/payu").PayuTransaction;
+type FakeLink = { invoiceNumber: string; paymentLink: string; active: boolean; expiryDate: string; totalAmount: number; subAmount: number; maxPaymentsAllowed: number; udf: Record<string, string>; txns: Txn[] };
+const links = new Map<string, FakeLink>();
+/** What PayU does when the site tries to turn a link off. */
+let closing: "works" | "ignored" | "refused" = "works";
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-  const url = String(input);
-  assert.ok(url.startsWith("https://api.razorpay.com/v1/"), `unexpected request to ${url}`);
-  const [, kind, id, action] = new URL(url).pathname.split("/").slice(1);
+  const url = new URL(String(input));
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-  if (kind === "orders" && init?.method === "POST") {
-    const order = { id: `order_${++created}`, status: "created", ...JSON.parse(String(init.body)) };
-    orders.set(order.id, order);
-    return json(order);
+  if (url.origin === "https://uat-accounts.payu.in") return json({ access_token: "token-1", expires_in: 7200 });
+  assert.equal(url.origin, "https://uatoneapi.payu.in", `unexpected request to ${url}`);
+  const headers = new Headers(init?.headers);
+  assert.equal(headers.get("authorization"), "Bearer token-1");
+  assert.equal(headers.get("merchantid"), "merchant-1");
+  const [, id, sub] = url.pathname.split("/").slice(1);
+  const ok = (result: unknown) => json({ status: 0, message: "success", result });
+  const no = (message: string) => json({ status: -1, message, result: null }, 400);
+  if (init?.method === "POST") {
+    const body = JSON.parse(String(init.body));
+    assert.ok(body.invoiceNumber.length <= 25, "PayU allows 25 characters");
+    links.set(body.invoiceNumber, { ...body, totalAmount: body.subAmount, paymentLink: `https://pay.test/${body.invoiceNumber}`, active: true, txns: [] });
+    return ok(links.get(body.invoiceNumber));
   }
-  if (kind === "orders" && action === "payments") return json({ items: [...payments.values()].filter((p) => p.order_id === id) });
-  const found = kind === "orders" ? orders.get(id) : payments.get(id);
-  if (!found) return json({ error: { description: "The id provided does not exist" } }, 400);
-  if (action === "capture") found.status = "captured";
-  return json(found);
+  const link = links.get(id);
+  if (!link) return no("PaymentLink not found");
+  if (init?.method === "DELETE") return json({ status: 405, message: "Request method 'DELETE' is not supported" }, 405);
+  if (init?.method === "PUT") {
+    if (closing === "refused") return no("Link cannot be updated");
+    if (closing === "works") link.active = JSON.parse(String(init.body)).active;
+    return ok(link);
+  }
+  if (!sub) return ok(link);
+  // The live API has no "/transactions" address, and "/txns" needs a date range.
+  if (sub !== "txns") return json({ status: 404, message: "No static resource", result: null }, 404);
+  const [from, to] = [url.searchParams.get("dateFrom"), url.searchParams.get("dateTo")];
+  if (!from || !to) return no("Required request parameter 'dateFrom' is not present");
+  return ok({ pageSize: 50, pages: 1, rows: link.txns.length, pageOffset: 0, data: link.txns.filter((t) => t.createdOn >= from && t.createdOn.slice(0, 10) <= to) });
 }) as typeof fetch;
 
 before(async () => {
-  process.env.RAZORPAY_KEY_ID = "rzp_test_x";
-  process.env.RAZORPAY_KEY_SECRET = "key-secret";
-  process.env.RAZORPAY_WEBHOOK_SECRET = "hook-secret";
+  process.env.PAYU_ENV = "test";
+  process.env.PAYU_CLIENT_ID = "client-1";
+  process.env.PAYU_CLIENT_SECRET = "client-secret";
+  process.env.PAYU_MERCHANT_ID = "merchant-1";
   // drizzle-kit qualifies foreign keys with "public": point them at the test schema instead.
   const dir = path.resolve("drizzle");
   const ddl = fs
@@ -73,7 +92,7 @@ before(async () => {
     db: await import("../lib/db"),
     schema: await import("../lib/db/schema"),
     bookings: await import("../lib/bookings"),
-    razorpay: await import("../lib/razorpay"),
+    payu: await import("../lib/payu"),
     orm: await import("drizzle-orm"),
     google: await import("../lib/auth/google"),
   };
@@ -92,10 +111,27 @@ async function makeStudents(n: number) {
   return rows.map((r) => r.id);
 }
 const reset = () => m.db.db.delete(m.schema.bookings);
-function pay(orderId: string, extra: Partial<Pay> = {}): Pay {
-  const p: Pay = { id: `pay_${crypto.randomUUID()}`, order_id: orderId, amount: 450000, currency: "INR", status: "captured", ...extra };
-  payments.set(p.id, p);
-  return p;
+/** Add a transaction to the link of a booking, as PayU does when a student pays. */
+function pay(invoice: string, extra: Partial<Txn> = {}): Txn {
+  const t: Txn = { transactionId: `txn_${crypto.randomUUID()}`, status: "success", createdOn: `${m.payu.toPayuTime(new Date())}.0`, ...extra };
+  const link = links.get(invoice)!;
+  link.txns.push(t);
+  if (t.status === "success") link.active = false;
+  return t;
+}
+/** Hold a seat and open the payment page. */
+async function start(userId: string) {
+  const result = await m.bookings.ensureLink((await m.bookings.holdSeat(userId, details))!);
+  return { result, booking: (await m.bookings.getBooking(userId))! };
+}
+async function quietly<T>(fn: () => Promise<T>) {
+  const log = console.error;
+  console.error = () => {};
+  try {
+    return await fn();
+  } finally {
+    console.error = log;
+  }
 }
 
 test("tests run in an isolated schema", async () => {
@@ -132,90 +168,146 @@ test("the batch never holds more than 30 seats, even when students book at once"
   assert.ok(await m.bookings.holdSeat(late, details));
 });
 
-test("a retry reuses the same order, so a student cannot pay twice", async () => {
+test("a retry reuses the same link, so a student cannot pay twice", async () => {
   await reset();
   const [id] = await makeStudents(1);
-  const first = await m.bookings.ensureOrder((await m.bookings.holdSeat(id, details))!);
-  assert.equal(first.amount, 450000, "charged in paise");
-  const again = await m.bookings.ensureOrder((await m.bookings.holdSeat(id, details))!);
-  assert.equal(again.id, first.id);
-  // Two tabs at the same moment also end up with one order.
+  const first = await start(id);
+  const link = links.get(first.booking.paymentLinkId!)!;
+  assert.equal(link.subAmount, batch.feeRupees, "charged in rupees");
+  assert.equal(link.maxPaymentsAllowed, 1);
+  assert.equal(link.expiryDate, m.payu.toPayuTime(first.booking.heldUntil), "the link ends with the hold");
+  assert.deepEqual((await start(id)).result, first.result);
+  // Two tabs at the same moment also end up with one working link.
   const [other] = await makeStudents(1);
   const b = (await m.bookings.holdSeat(other, details))!;
-  const [x, y] = await Promise.all([m.bookings.ensureOrder(b), m.bookings.ensureOrder(b)]);
-  assert.equal(x.id, y.id);
+  const [x, y] = await Promise.all([m.bookings.ensureLink(b), m.bookings.ensureLink(b)]);
+  assert.deepEqual(x, y);
+  assert.equal([...links.values()].filter((l) => l.udf.udf2 === b.id && l.active).length, 1);
 });
 
-test("only a captured payment for the right order and amount books the seat", async () => {
+test("an expired link is replaced, unless a bank is still confirming it", async () => {
   await reset();
   const [id] = await makeStudents(1);
-  const order = await m.bookings.ensureOrder((await m.bookings.holdSeat(id, details))!);
-  const log = console.error;
-  console.error = () => {};
-  for (const bad of [{ status: "failed" as const }, { amount: 100 }, { currency: "USD" }, { order_id: "order_other" }, { amount: 100, status: "authorized" as const }]) {
-    const p = pay(order.id, bad);
-    assert.equal(await m.bookings.settlePayment(p.id), false, JSON.stringify(bad));
-    assert.equal(payments.get(p.id)?.status, bad.status ?? "captured", "a payment that does not match is never captured");
-    payments.delete(p.id);
-  }
-  console.error = log;
-  assert.equal((await m.bookings.getBooking(id))?.status, "created");
+  const first = (await start(id)).booking.paymentLinkId!;
+  const old = links.get(first)!;
+  old.expiryDate = m.payu.toPayuTime(new Date(Date.now() + 60_000));
+  const pending = pay(first, { status: "pending" });
+  assert.equal((await start(id)).result.step, "pending");
+  assert.equal((await m.bookings.getBooking(id))?.paymentLinkId, first);
+  pending.status = "failure";
+  const next = await start(id);
+  assert.equal(next.result.step, "pay");
+  assert.notEqual(next.booking.paymentLinkId, first);
+  assert.equal(old.active, false, "the old link no longer works");
+  // Money that still arrives through the old link books the seat.
+  pay(first);
+  assert.equal(await m.bookings.settle(next.booking.id, first), true);
+  assert.equal((await m.bookings.getBooking(id))?.status, "paid");
+});
 
-  const p = pay(order.id, { status: "authorized" });
-  assert.equal(await m.bookings.settlePayment(p.id), true);
-  assert.equal(payments.get(p.id)?.status, "captured", "authorised payments are captured");
-  assert.equal(await m.bookings.settlePayment(p.id), true, "safe to repeat");
-  const booking = await m.bookings.getBooking(id);
-  assert.equal(booking?.status, "paid");
-  assert.equal(booking?.razorpayPaymentId, p.id);
+test("no second link while the first one might still take money", async () => {
+  await reset();
+  const [id] = await makeStudents(1);
+  const { booking } = await start(id);
+  const link = links.get(booking.paymentLinkId!)!;
+  const same = async (step: string) => {
+    const retry = await start(id);
+    assert.equal(retry.result.step, step);
+    assert.equal(retry.booking.paymentLinkId, booking.paymentLinkId);
+  };
+  link.active = false;
+  await same("pending"); // Off before its time: just paid, but the payment is not listed yet.
+  link.active = true;
+  link.expiryDate = m.payu.toPayuTime(new Date(Date.now() + 60_000));
+  closing = "ignored";
+  await same("pending");
+  closing = "refused";
+  await same("pending");
+  closing = "works";
+  link.expiryDate = m.payu.toPayuTime(new Date(Date.now() - 60_000));
+  assert.notEqual((await start(id)).booking.paymentLinkId, booking.paymentLinkId, "an expired link is safe to replace");
+});
+
+test("a link that PayU does not know is replaced", async () => {
+  await reset();
+  const [id] = await makeStudents(1);
+  const { booking } = await start(id);
+  links.delete(booking.paymentLinkId!);
+  assert.equal((await start(id)).result.step, "pay");
+});
+
+test("only a successful payment of the right amount books the seat", async () => {
+  await reset();
+  const [id] = await makeStudents(1);
+  const { booking } = await start(id);
+  const invoice = booking.paymentLinkId!;
+  for (const bad of [{ status: "failure" }, { status: "pending" }]) {
+    pay(invoice, bad);
+    assert.equal(await m.bookings.settle(booking.id, invoice), false, JSON.stringify(bad));
+  }
+  assert.equal((await m.bookings.getBooking(id))?.status, "created");
+  const p = pay(invoice);
+  links.get(invoice)!.totalAmount = batch.feeRupees + 1;
+  assert.equal(await quietly(() => m.bookings.settle(booking.id, invoice)), false, "a link with another price does not count");
+  links.get(invoice)!.totalAmount = batch.feeRupees;
+  assert.equal(await m.bookings.settle(booking.id, invoice), true);
+  assert.equal(await m.bookings.settle(booking.id, invoice), true, "safe to repeat");
+  const paid = await m.bookings.getBooking(id);
+  assert.equal(paid?.status, "paid");
+  assert.equal(paid?.paymentId, p.transactionId);
 });
 
 test("a payment is found again after the browser closes early", async () => {
   await reset();
   const [id] = await makeStudents(1);
-  const order = await m.bookings.ensureOrder((await m.bookings.holdSeat(id, details))!);
-  assert.equal(await m.bookings.reconcile((await m.bookings.getBooking(id))!), false);
-  pay(order.id);
+  const { booking } = await start(id);
+  assert.equal(await m.bookings.reconcile(booking), false);
+  pay(booking.paymentLinkId!);
+  assert.equal((await start(id)).result.step, "paid", "trying to pay again finds the payment");
   assert.equal(await m.bookings.reconcile((await m.bookings.getBooking(id))!), true);
 });
 
 test("a refund frees the seat, and a late webhook does not take it back", async () => {
   await reset();
   const [id] = await makeStudents(1);
-  const order = await m.bookings.ensureOrder((await m.bookings.holdSeat(id, details))!);
-  const p = pay(order.id);
-  await m.bookings.recordPayment(p);
-  await m.bookings.markRefunded(p.id);
-  const log = console.error;
-  console.error = () => {};
-  await m.bookings.recordPayment(p);
-  console.error = log;
+  const { booking } = await start(id);
+  const invoice = booking.paymentLinkId!;
+  pay(invoice);
+  await m.bookings.settle(booking.id, invoice);
+  await m.bookings.markRefunded(booking.id);
+  assert.equal(await quietly(() => m.bookings.settle(booking.id, invoice)), false);
   assert.equal((await m.bookings.getBooking(id))?.status, "refunded");
-  const retry = await m.bookings.ensureOrder((await m.bookings.holdSeat(id, details))!);
-  assert.notEqual(retry.id, order.id, "booking again uses a new order");
+  assert.notEqual((await start(id)).booking.paymentLinkId, invoice, "booking again uses a new link");
 });
 
-test("webhooks need a valid signature", async () => {
+test("webhooks need a valid hash, and PayU has the last word", async () => {
   await reset();
-  const { POST } = await import("../app/api/razorpay/webhook/route");
+  const { POST } = await import("../app/api/payu/webhook/route");
   const [id] = await makeStudents(1);
-  const order = await m.bookings.ensureOrder((await m.bookings.holdSeat(id, details))!);
-  const body = JSON.stringify({ event: "payment.captured", payload: { payment: { entity: pay(order.id) } } });
-  const send = (signature: string) => POST(new Request("http://x", { method: "POST", body, headers: { "x-razorpay-signature": signature } }));
-  assert.equal((await send("0".repeat(64))).status, 400);
+  const { booking } = await start(id);
+  const invoice = booking.paymentLinkId!;
+  const f = { status: "success", udf2: booking.id, udf1: invoice, email: details.email, firstname: "Asha Rao", productinfo: "Placement Accelerator", amount: "4500.00", txnid: "t1", key: "k" };
+  const sign = (secret: string) =>
+    createHash("sha512").update(`${secret}|${f.status}||||||||${""}|${f.udf2}|${f.udf1}|${f.email}|${f.firstname}|${f.productinfo}|${f.amount}|${f.txnid}|${f.key}`).digest("hex");
+  const send = (hash: string) => POST(new Request("http://x", { method: "POST", body: new URLSearchParams({ ...f, hash }) }));
   assert.equal((await send("")).status, 400);
-  assert.equal((await m.bookings.getBooking(id))?.status, "created");
-  assert.equal((await send(createHmac("sha256", "hook-secret").update(body).digest("hex"))).status, 200);
+  assert.equal((await send(sign("wrong"))).status, 400);
+  assert.equal((await send(sign("client-secret"))).status, 200);
+  assert.equal((await m.bookings.getBooking(id))?.status, "created", "PayU shows no payment yet");
+  pay(invoice);
+  assert.equal((await send(sign("client-secret"))).status, 200);
   assert.equal((await m.bookings.getBooking(id))?.status, "paid");
+  process.env.PAYU_CLIENT_SECRET = "";
+  assert.equal((await send(sign(""))).status, 400, "a missing secret never passes");
+  process.env.PAYU_CLIENT_SECRET = "client-secret";
 });
 
-test("checkout signatures are checked, and a missing secret never passes", () => {
-  const { validCheckoutSignature, validWebhookSignature } = m.razorpay;
-  const good = createHmac("sha256", "key-secret").update("order_1|pay_1").digest("hex");
-  assert.equal(validCheckoutSignature("order_1", "pay_1", good), true);
-  assert.equal(validCheckoutSignature("order_1", "pay_2", good), false);
-  delete process.env.RAZORPAY_WEBHOOK_SECRET;
-  assert.equal(validWebhookSignature("x", createHmac("sha256", "").update("x").digest("hex")), false);
+test("PayU's return never books a seat by itself", async () => {
+  const { GET, POST } = await import("../app/api/payu/return/route");
+  for (const res of [GET(), POST()]) {
+    assert.equal(res.status, 303);
+    assert.equal(res.headers.get("location"), "/dashboard");
+  }
 });
 
 test("deleting an account keeps the payment record", async () => {

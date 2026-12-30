@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { signOut } from "@/app/actions/auth";
 import { Fact } from "@/components/fact";
+import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { WhatsAppLink } from "@/components/whatsapp-link";
 import { requireUser } from "@/lib/auth/session";
@@ -15,8 +16,8 @@ export const metadata: Metadata = { title: "My seat", robots: { index: false } }
 export default async function DashboardPage() {
   const user = await requireUser("/dashboard");
   let booking = await getBooking(user.id);
-  if (booking?.status === "created" && booking.razorpayOrderId) {
-    // The browser may have closed before the payment was confirmed, so ask Razorpay.
+  if (booking?.status === "created" && booking.paymentLinkId) {
+    // The browser may have closed before the payment was confirmed, so ask PayU.
     const paid = await reconcile(booking).catch((e) => {
       console.error("[booking]", e instanceof Error ? e.message : e);
       return false;
@@ -29,7 +30,7 @@ export default async function DashboardPage() {
 
   return (
     <>
-      <SiteHeader links={[{ href: "/", label: "Home" }, { href: "/syllabus", label: "Syllabus" }]} />
+      <SiteHeader book={false} />
       <main id="main">
         <section className="bg-orange">
           <div className="wrap py-14">
@@ -70,7 +71,7 @@ export default async function DashboardPage() {
               rows={[
                 ["Paid", `₹${(paid.amountPaise / 100).toLocaleString("en-IN")}`],
                 ["Date", paid.paidAt ? formatDate(paid.paidAt) : ""],
-                ["Payment ID", paid.razorpayPaymentId],
+                ["Payment ID", paid.paymentId],
                 ["Booked for", `${paid.fullName}, ${paid.college}`],
               ]}
             />
@@ -83,6 +84,7 @@ export default async function DashboardPage() {
           <form action={signOut}><button className="btn btn-line">Log out</button></form>
         </div>
       </main>
+      <SiteFooter book={false} />
     </>
   );
 }

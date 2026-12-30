@@ -225,25 +225,6 @@ export const INCLUDED = [
 
 export const FEE_INCLUDES = ["15 algorithms", "SQL", "2 AI projects", "3 one-to-one mock interviews", "Aptitude and speaking", "Resume, LinkedIn and GitHub"];
 
-export const QUESTIONS = [
-  {
-    q: "Why only 15 algorithms?",
-    a: "You learn each one until you can write it without help. Then you practise looking at a new question and naming the algorithm that fits before you code.",
-  },
-  {
-    q: "What happens in the mock interviews?",
-    a: "You get 3, in weeks 4, 8 and 12, each with written feedback. The first two are one-to-one. The third is part of a full mock drive: online test, technical round and HR round in one day.",
-  },
-  {
-    q: "Which AI projects will I build?",
-    a: "An AI Resume Analyzer that you build alone, and a PDF Question Assistant that you build in a team of 3. Both go on your GitHub.",
-  },
-  {
-    q: "Do I need to know coding first?",
-    a: "Week 1 starts with arrays, time complexity and your first SQL query. If you are not sure you are ready, talk to us before you book.",
-  },
-];
-
 /** Well-known campus recruiters. Not partners: keep the note under the list on the home page. */
 export const COMPANIES = [
   {

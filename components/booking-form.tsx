@@ -1,22 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import Script from "next/script";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { confirmPayment, startBooking, type StartResult } from "@/app/actions/booking";
+import { startBooking, type StartResult } from "@/app/actions/booking";
 import { Field } from "@/components/ui/form";
 import { YEARS } from "@/lib/years";
 
-type CheckoutResponse = { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string };
-declare global {
-  interface Window {
-    Razorpay?: new (options: Record<string, unknown>) => { open(): void };
-  }
-}
-
 const DRAFT = "booking-draft";
 
-export function BookingForm({ fee, title, org, defaults }: { fee: string; title: string; org: string; defaults: Record<string, string> }) {
+export function BookingForm({ fee, defaults }: { fee: string; defaults: Record<string, string> }) {
   const router = useRouter();
   const form = useRef<HTMLFormElement>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -35,16 +27,24 @@ export function BookingForm({ fee, title, org, defaults }: { fee: string; title:
     }
   }, []);
 
+  // The Back button can bring this page back exactly as it was left, with the button still busy.
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) setBusy(null);
+    };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, []);
+
   const saveDraft = (data: FormData) => {
     try {
       sessionStorage.setItem(DRAFT, JSON.stringify(Object.fromEntries(data)));
     } catch {}
   };
-  const finish = () => {
+  const clearDraft = () => {
     try {
       sessionStorage.removeItem(DRAFT);
     } catch {}
-    router.push("/dashboard");
   };
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
@@ -62,44 +62,19 @@ export function BookingForm({ fee, title, org, defaults }: { fee: string; title:
       saveDraft(data);
       return router.push("/signup?next=/book");
     }
-    if (result.step === "paid") return finish();
     if (result.step === "error") {
       setBusy(null);
       return setProblem(result);
     }
-    if (!window.Razorpay) {
-      setBusy(null);
-      return setProblem({ message: "The payment page did not load. Check your connection, turn off any ad blocker for this site, and try again." });
-    }
-    new window.Razorpay({
-      key: result.key,
-      order_id: result.orderId,
-      amount: result.amount,
-      currency: "INR",
-      name: org,
-      description: title,
-      prefill: result.prefill,
-      timeout: result.timeout,
-      theme: { color: "#1c0c07" },
-      handler: async (r: CheckoutResponse) => {
-        setBusy("Confirming your payment…");
-        // If this call fails the dashboard and the webhook still pick the payment up.
-        await confirmPayment(r.razorpay_order_id, r.razorpay_payment_id, r.razorpay_signature).catch(() => false);
-        finish();
-      },
-      modal: {
-        ondismiss: () => {
-          setBusy(null);
-          setProblem({ message: "The payment was not finished. Your details are still here, so you can try again." });
-        },
-      },
-    }).open();
+    clearDraft();
+    if (result.step === "paid") return router.push("/dashboard");
+    setBusy("Opening PayU…");
+    window.location.assign(result.url);
   }
 
   const err = problem?.errors ?? {};
   return (
     <form ref={form} onSubmit={onSubmit} noValidate>
-      <Script src="https://checkout.razorpay.com/v1/checkout.js" />
       <div className="grid gap-x-6 gap-y-8 border-b-2 border-ink pb-7 sm:grid-cols-2">
         <Field label="Full name" name="fullName" autoComplete="name" required maxLength={100} defaultValue={defaults.fullName} error={err.fullName} />
         <Field label="Mobile number" name="mobile" type="tel" autoComplete="tel" required defaultValue={defaults.mobile} error={err.mobile} />

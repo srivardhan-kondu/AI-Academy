@@ -74,8 +74,12 @@
   .link {
     @apply font-semibold underline decoration-2 underline-offset-4 hover:no-underline;
   }
+  /* Links that stand alone get a full-size touch target. */
+  .tap {
+    @apply inline-flex min-h-11 items-center;
+  }
   .navlink {
-    @apply py-2 text-[1.125rem] font-semibold decoration-2 underline-offset-4 hover:underline;
+    @apply inline-flex min-h-11 items-center text-[1.125rem] font-semibold decoration-2 underline-offset-4 hover:underline;
   }
 
   .label {

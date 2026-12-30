@@ -74,7 +74,7 @@ export const userProfiles = pgTable("user_profiles", {
 /* ------------------------------------------------------------------ */
 
 /**
- * One row per student. The row (and its Razorpay order) is reused when a student
+ * One row per student. The row (and its payment link) is reused when a student
  * retries, so the same student can never pay twice.
  */
 export const bookings = pgTable(
@@ -92,8 +92,9 @@ export const bookings = pgTable(
     yearOfStudy: text("year_of_study").notNull(),
     amountPaise: integer("amount_paise").notNull(),
     status: text("status").$type<BookingStatus>().notNull().default("created"),
-    razorpayOrderId: text("razorpay_order_id").unique(),
-    razorpayPaymentId: text("razorpay_payment_id").unique(),
+    /** PayU invoice number and transaction ID. The columns keep their first names, from Razorpay. */
+    paymentLinkId: text("razorpay_order_id").unique(),
+    paymentId: text("razorpay_payment_id").unique(),
     /** An unpaid booking counts towards the batch limit until this time. */
     heldUntil: ts("held_until").notNull(),
     paidAt: ts("paid_at"),

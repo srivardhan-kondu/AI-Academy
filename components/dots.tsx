@@ -1,7 +1,7 @@
 import { DOTS } from "@/content/dots";
 
-/** A halftone numeral, one circle per dot. */
-export function Dots({ value, className }: { value: keyof typeof DOTS; className?: string }) {
+/** The SVG paths of a halftone numeral, one circle per dot. */
+export function dotPaths(value: keyof typeof DOTS) {
   const rows = DOTS[value];
   let small = "";
   let big = "";
@@ -13,8 +13,13 @@ export function Dots({ value, className }: { value: keyof typeof DOTS; className
       else big += circle(x, y, +(Number(c) / 18).toFixed(2));
     }),
   );
+  return { small, big, viewBox: `-0.5 -0.5 ${rows[0].length} ${rows.length}` };
+}
+
+export function Dots({ value, className }: { value: keyof typeof DOTS; className?: string }) {
+  const { small, big, viewBox } = dotPaths(value);
   return (
-    <svg viewBox={`-0.5 -0.5 ${rows[0].length} ${rows.length}`} className={className} aria-hidden>
+    <svg viewBox={viewBox} className={className} aria-hidden>
       <path d={small} className="fill-ink" />
       <path d={big} className="fill-white" />
     </svg>
