@@ -10,7 +10,7 @@ const startDay = (month: "long" | "short") =>
 
 export const batch = {
   /** The amount charged. Every price on the site comes from this number. */
-  feeRupees: 4500,
+  feeRupees: 1,
   seats: 30,
   startsOn: STARTS_ON,
   startDate: startDay("long") as string | null,
